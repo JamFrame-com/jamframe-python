@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jamframe"
-version = "0.1.0"
+version = "0.1.1"
 description = "Python client for the JamFrame API: render templates to images, carousels, PDFs and videos, design templates with AI, run workflows and post to social accounts."
 readme = "README.md"
 requires-python = ">=3.9"
