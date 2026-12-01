@@ -106,6 +106,12 @@ info:
     | `page2@title` | The same, on page 2 only (pages are numbered from 1). |
     | `title.color` | Overrides one style property of the `title` layers. |
     | `page2@title.color` | Both: a style override on page 2 only. |
+    | `page.backgroundColor` | The page's background on every page: a CSS colour (`#1e3a8a`, `rgb(…)`, `hsl(…)`, a colour name, `transparent`) or a CSS gradient (`linear-gradient(…)`, `radial-gradient(…)`, `conic-gradient(…)`), at most 500 characters. A picture is a `400` here: send it as `page.backgroundImage`. |
+    | `page.backgroundImage` | The page's background picture (a URL, like an image layer's), drawn over the colour; `null` or `""` removes it. |
+    | `page2@page.backgroundColor` | The same, on page 2 only. |
+
+    `page`, `audio` and `subtitles` are kept for the page, the audio track and
+    the subtitles: they never reach a layer, whatever its key.
 
     Style properties by layer type:
 
@@ -134,6 +140,12 @@ info:
       letters show half of it around them, transparent ones are hollow),
       `textStrokeColor` (default `#000000`)
     - image: `opacity`, `borderRadius`, `flipX`, `flipY`, `fit` (`contain` shows the whole picture; `cover` fills the frame and crops)
+    - text and image: `link`, a web address (absolute `http://` or
+      `https://`, at most 2048 characters) the layer's box links to in a
+      PDF: clicking it opens the address. Other formats ignore it; `null`
+      or `""` removes it; anything else is a `400`. A print PDF (`cmyk`)
+      leaves links out (PDF/X allows none on the page) and says so in
+      `warnings`.
     - image and video: a mask, `mask` (a preset outline over the box: `star`,
       `triangle`, `diamond`, `circle`, `pentagon`, `hexagon`, `octagon`,
       `quarterCircle`, `roundedRectangle`, or `none`) or `maskAsset` (the id
@@ -157,25 +169,35 @@ info:
       `strokeStyle` (`solid`, `dashed` or `dotted`)
     - qr: `foreground`, `background`
     - video: `fit` (`contain` or `cover`), `startAt` (seconds into the
-      clip, 0 or more), `loop` (boolean), `opacity`, `borderRadius`
+      clip, 0 or more), `loop` (boolean), `volume` (the clip's sound, 0–1;
+      0, silent, is the default), `opacity`, `borderRadius`
     - text, image, qr and video layers also take a border, drawn inside the
       box: `borderWidth` (px, 0 or more; 0 is none), `borderColor`,
       `borderStyle` (`solid`, `dashed` or `dotted`)
 
-    A video layer's plain value replaces its clip URL. Video layers are
-    always muted; a video's sound is the template's audio track:
+    A video layer's plain value replaces its clip URL. A video's sound is
+    every track and clip mixed together: the template's audio track under
+    the whole video, each page's own track while that page is on screen,
+    and the sound of each video layer whose `volume` is above 0 (a clip is
+    silent by default):
 
     | Key | Effect |
     | --- | --- |
     | `audio` | Replaces the audio track's URL (mp3, m4a, wav or ogg). On a template without a track it adds one at full volume; `null` removes the track. |
     | `audio.volume` | The track's volume, from 0 to 1. |
+    | `audio.loop` | `true` starts the track over when it ends before the video does. |
+    | `page2@audio` | Page 2's own track (a voiceover for that page, for example): it plays from the page's start while the page is on screen, over the template's track. Adds one at full volume, or replaces it; `null` removes it. Also `page2@audio.volume` and `page2@audio.loop`. |
+    | `clip.volume` | A video layer's sound, from 0 (silent) to 1. |
 
-    Subtitles burned into an MP4 are the template's subtitle track:
+    Subtitles burned into a video are the template's subtitle track:
 
     | Key | Effect |
     | --- | --- |
-    | `subtitles` | Replaces the cues: SRT or WebVTT text (up to 500 kB), a cue array `[{ "start": 1, "end": 3.2, "text": "…" }]` (seconds on the video's timeline, up to 5000 cues), or the `https` URL of an `.srt` / `.vtt` file (at most 1 MB). Styling tags are stripped. `null` or `""` removes them. |
-    | `subtitles.style.<field>` | Restyles them: `fontFamily`, `fontWeight`, `fontSize`, `italic`, `lineHeight`, `textTransform` (`none`, `uppercase`), `color`, `background` (`""` for no box), `boxPadding`, `boxRadius`, `outlineColor`, `outlineWidth`, `position` (`bottom`, `middle`, `top`), `margin`, `maxWidth` (0.2–1 of the width), `maxLines` (1–3), `align`, `highlight` (`none`, `word`: the word being spoken takes `highlightColor`), `highlightColor`. |
+    | `subtitles` | Replaces the cues: SRT or WebVTT text (up to 500 kB), a cue array `[{ "start": 1, "end": 3.2, "text": "…" }]` (seconds on the video's timeline, up to 5000 cues; each may have `words`, one `{ "start", "end" }` per word of its text, for word timing; `words` that don't match the text are ignored), or the `https` URL of an `.srt` / `.vtt` file (at most 1 MB). Styling tags are stripped. `null` or `""` removes them. |
+    | `subtitles: "auto"` | Makes the subtitles during the render from what the video says: its whole soundtrack (tracks and clips) is transcribed, with each word's timing. Uses AI credits (1 per minute of sound, rounded up; only the part rendered is transcribed), charged only when the render succeeds. A video without sound is a `400`. |
+    | `subtitles` (an audio or video URL) | The same from a recording (a URL ending in `.mp3`, `.m4a`, `.wav`, `.ogg`, `.aac`, `.flac`, `.mp4`, `.mov`, `.webm`, `.m4v` or `.mkv`, up to 100 MB): its start is the video's start. |
+    | `subtitles.language` | The language spoken, for `"auto"` or a recording (ISO 639-1, e.g. `en`); detected when left out. |
+    | `subtitles.style.<field>` | Restyles them: `fontFamily`, `fontWeight`, `fontSize`, `italic`, `lineHeight`, `textTransform` (`none`, `uppercase`), `color`, `background` (`""` for no box), `boxPadding`, `boxRadius`, `outlineColor`, `outlineWidth`, `shadowColor`, `shadowBlur`, `shadowX`, `shadowY` (a drop shadow, px), `position` (`bottom`, `middle`, `top`), `margin`, `maxWidth` (0.2–1 of the width), `maxLines` (1–3), `align`, `highlight` (`none`, `word`: the word being spoken takes `highlightColor`), `highlightColor`, `highlightBox` (a box behind the spoken word; `""` for none), `show` (`cue`: all at once; `words`: each word appears as it is spoken; `letters`: typed on, letter by letter), `maxWords` (1–12: show the cue a few words at a time, each group while it is spoken; 0 for the whole cue). Words still to come keep their place, so the lines don't move. Word timing comes from the cue's `words` (automatic subtitles have them), else the cue's time is shared out by word length. |
 
     A layer's animation (`timing`) and a page's transition can't be changed
     through `modifications`.
@@ -223,39 +245,56 @@ info:
     `response.format: "mp4"` renders the template's pages as one video:
     each page is a scene shown for its duration (set per page in the
     editor, 5 seconds by default), with the layers' animations, video
-    layers, the template's audio track and its subtitles. H.264 at 30 fps.
+    layers, the sound (the audio track, the pages' own tracks and the
+    clips') and its subtitles. H.264 at 30 fps. `"webm"` makes a VP9 video
+    with Opus sound, and `"gif"` an animated GIF without sound (15 fps).
     Scenes of a different size from the first page are scaled to fit and
     letterboxed.
 
-    A page can have a **transition** into the next scene (crossfade, fade
-    through black, slides, wipes, zoom, circle; set in the editor). A
-    transition overlaps its two scenes, so the video is shorter than the
-    pages added up by each transition's duration: two 4 s pages with a
-    0.5 s crossfade make a 7.5 s video. The video's length is the MP4's,
-    and that's what's billed.
+    Video settings, all optional: `response.frameRate` (1–30),
+    `response.quality` (1–100), `response.length` (seconds: the pages are
+    stretched or shortened to fit), `response.from` and `response.to`
+    (render only that part of the video), and `response.splitPages` (one
+    video per page, as if each were rendered alone).
+
+    A page can have a **transition** into the next scene (fades, blur,
+    slides, wipes, zoom, spin, flip and more; set in the editor), and
+    `response.transition` puts one transition between every page of a
+    render instead (or `none` for cuts). A transition overlaps its two
+    scenes, so the video is shorter than the pages added up by each
+    transition's duration: two 4 s pages with a 0.5 s crossfade make a
+    7.5 s video. The video's length is the file's (the part rendered, with
+    `from` / `to`), and that's what's billed.
 
     How long a video can be depends on the plan: 30 seconds on Free, 60 on
-    Starter, Plus and Professional. Long videos are rendered in chunks side
+    Starter and Plus, 180 on Professional (with `splitPages`, all the videos
+    together). Long videos are rendered in chunks side
     by side and can take longer than the 90 seconds a synchronous request
     waits, so send them with `"async": true` (or poll the job a synchronous
     request hands back).
 
     `"response": { "format": "mp4", "subtitles": "srt" }` (or `"vtt"`) also
     returns the subtitles as a file next to the video, in `data.subtitles`.
+    `"modifications": { "subtitles": "auto" }` makes them during the render
+    from the video's own sound, word by word (AI credits: 1 per minute).
 
     Videos run as **render jobs**, and so does any render sent with
     `"async": true`:
 
     - With `"async": true` the API answers at once with
       `202 { "data": { "jobId": "…", "status": "queued" } }`. Poll
-      `GET /render-jobs/{id}` until `status` is `succeeded` or `failed`.
-    - An MP4 request without `async` waits up to 90 seconds for its job and
+      `GET /render-jobs/{id}` until `status` is `succeeded`, `failed` or
+      `canceled`. `GET /render-jobs` lists them, and
+      `POST /render-jobs/{id}/cancel` cancels one that hasn't started.
+    - A video request (MP4, WebM or GIF) without `async` waits up to 90 seconds for its job and
       answers `200` with the usual render body (plus `duration`), or
       `202` as above if the video isn't ready yet.
     - Add `"webhookUrl"` to have the finished job POSTed to you
       (`{ "event": "render.completed", "job": { … } }`), and subscribe to the
       `render.completed` and `render.failed` webhook events for every job
       in the workspace.
+    - Add `"tag"` (up to 1,024 characters, such as your order id) to get it
+      back with the job, in the list and in its webhooks.
 
     Images and PDFs stay synchronous unless you send `"async": true`.
 
@@ -339,6 +378,9 @@ info:
     its `data` is `{ post, target }` (the `SocialPostEvent` schema); a
     `workflow.run.*` event's `data` is the run (the `WorkflowRun` schema)
     plus `workflowName`.
+
+    New fields may be added to these objects (and to `webhookUrl`
+    callbacks) at any time: ignore the ones you don't know.
 
     ### Subscribe and unsubscribe
 
@@ -467,7 +509,7 @@ tags:
   - name: Figma import
     description: |
       Create templates from Figma frames: the endpoints behind the Figma
-      plugin (see `docs/figma-plugin.md` in the repository). The one way to
+      plugin (see `docs/todo-figma.md` in the repository). The one way to
       create designs through the API; they are then rendered like any other.
       Both methods answer CORS for any origin (the plugin's iframe has a
       `null` origin; the credential is the bearer key, never a cookie).
@@ -573,13 +615,15 @@ paths:
           several are.
         - **PDF** gives one file containing every rendered page, so
           `content` is always a single string.
-        - **MP4** gives one video with every rendered page as a scene, so
-          `content` is a single URL, and `duration` gives its length in
-          seconds (scene transitions overlap their scenes, so it can be
-          less than the pages added up). At most 30 seconds on Free, 60 on
-          Starter, Plus and Professional. With `response.subtitles`,
+        - **Videos** (`mp4`, `webm`, `gif`) give one video with every
+          rendered page as a scene, so `content` is a single URL, and
+          `duration` gives its length in seconds (scene transitions overlap
+          their scenes, so it can be less than the pages added up). With
+          `response.splitPages`, one video per page: `content` is a list and
+          `durations` each one's length. At most 30 seconds on Free, 60 on
+          Starter and Plus, 180 on Professional. With `response.subtitles`,
           `subtitles` is the URL of the subtitle file. If video rendering is
-          turned off, an MP4 request is refused at once with
+          turned off, a video request is refused at once with
           `503 VIDEO_UNAVAILABLE`: nothing is queued or charged.
 
         Use `response.includePages` to render only some pages; at most 20
@@ -619,10 +663,10 @@ paths:
         prefix); base64 is only available for synchronous image and PDF
         renders, and takes no `expiresIn`.
 
-        **Render jobs.** MP4 renders and requests with `"async": true` run
+        **Render jobs.** Videos and requests with `"async": true` run
         as render jobs. With `"async": true` the answer is `202` with the
-        job id at once (and a `Location` header pointing at the job). An
-        MP4 request without `async` waits up to 90 seconds and then answers
+        job id at once (and a `Location` header pointing at the job). A
+        video request without `async` waits up to 90 seconds and then answers
         `200` with the render, or `202` with the job id if it is still
         running. Either way, `GET /render-jobs/{id}` reports progress and
         the result (with fresh links on every read, for the request's
@@ -717,6 +761,27 @@ paths:
                   response:
                     format: pdf
                     includePages: [1, 2]
+              rawFile:
+                summary: The PDF itself as the answer, named
+                value:
+                  templateId: clx8m2k3p0003abcd1234efgh
+                  response:
+                    type: file
+                    format: pdf
+                    name: invoice-1042
+              pdfInfo:
+                summary: A PDF with its title, author, subject and keywords
+                value:
+                  templateId: clx8m2k3p0003abcd1234efgh
+                  modifications:
+                    customer_name: Jane Doe
+                  response:
+                    format: pdf
+                    pdf:
+                      title: Invoice 1042
+                      author: Acme Ltd
+                      subject: Invoice for November 2026
+                      keywords: [invoice, acme]
               printPdf:
                 summary: A print-ready CMYK PDF, compressed (experimental)
                 value:
@@ -770,6 +835,15 @@ paths:
                   response:
                     format: mp4
                     subtitles: vtt
+              videoTransition:
+                summary: An MP4 with the same transition between every page
+                value:
+                  templateId: clx8m2k3p0004abcd1234efgh
+                  modifications:
+                    title: New season, new menu
+                  response:
+                    format: mp4
+                    transition: { type: flip, duration: 0.8 }
               videoCues:
                 summary: An MP4 with subtitles given as cues
                 value:
@@ -780,6 +854,36 @@ paths:
                       - { start: 3.5, end: 6.8, text: Every dish made fresh today }
                   response:
                     format: mp4
+              autoSubtitles:
+                summary: A WebM with subtitles made from its own sound, word by word, three words at a time
+                value:
+                  templateId: clx8m2k3p0004abcd1234efgh
+                  modifications:
+                    page2@audio: https://example.com/audio/voiceover-2.mp3
+                    subtitles: auto
+                    subtitles.style.show: words
+                    subtitles.style.maxWords: 3
+                    subtitles.style.highlight: word
+                    subtitles.style.highlightBox: '#FDE047'
+                  response:
+                    format: webm
+              videoPart:
+                summary: The first 15 seconds of a video, fitted to 30 s, at 24 fps
+                value:
+                  templateId: clx8m2k3p0004abcd1234efgh
+                  response:
+                    format: mp4
+                    length: 30
+                    to: 15
+                    frameRate: 24
+              gifPerPage:
+                summary: One looping GIF per page, 3 seconds each
+                value:
+                  templateId: clx8m2k3p0004abcd1234efgh
+                  response:
+                    format: gif
+                    splitPages: true
+                    length: 3
               asyncVideo:
                 summary: An MP4 video as a render job, with a callback
                 value:
@@ -792,8 +896,35 @@ paths:
                     format: mp4
       responses:
         '200':
-          description: Rendered. Credits have been charged.
+          description: Rendered. Credits have been charged. With `response.type` `file`, the body is the file itself (below) and the render's facts are in the `X-Render-*` headers.
+          headers:
+            X-Render-Id:
+              description: '`response.type: "file"` only: the render id.'
+              schema: { type: string }
+            X-Render-Credits:
+              description: '`response.type: "file"` only: credits charged.'
+              schema: { type: integer }
+            X-Render-Pages:
+              description: '`response.type: "file"` only: the template pages rendered, comma-separated.'
+              schema: { type: string, example: '1,2' }
+            X-Render-Ms:
+              description: '`response.type: "file"` only: server-side render time in milliseconds.'
+              schema: { type: integer }
+            X-Render-AI-Credits:
+              description: '`response.type: "file"`, renders with AI only: AI credits charged.'
+              schema: { type: integer }
+            X-Render-Warnings:
+              description: '`response.type: "file"` only, when there are warnings: a JSON array of at most 5 strings (each at most 200 characters, non-ASCII written as \uXXXX).'
+              schema: { type: string }
           content:
+            image/png:
+              schema: { type: string, format: binary }
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/webp:
+              schema: { type: string, format: binary }
+            application/pdf:
+              schema: { type: string, format: binary }
             application/json:
               schema: { $ref: '#/components/schemas/RenderResponse' }
               examples:
@@ -1027,6 +1158,55 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ApiError' }
 
+  /render-jobs:
+    get:
+      tags: [Render]
+      operationId: listRenderJobs
+      summary: List render jobs
+      description: |
+        The workspace's render jobs (videos, and renders sent with
+        `"async": true`), newest first, each the same object as
+        `GET /render-jobs/{id}` with fresh file links.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [queued, running, succeeded, failed, canceled]
+          description: Only jobs with this status. Any other value is a `400 VALIDATION_ERROR`.
+      responses:
+        '200':
+          description: A page of render jobs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs, pagination]
+                properties:
+                  jobs:
+                    type: array
+                    items: { $ref: '#/components/schemas/RenderJob' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+              example:
+                jobs:
+                  - id: clx8n0q1r0011abcd1234efgh
+                    status: queued
+                    progress: 0
+                    format: pdf
+                    templateId: clx8m2k3p0004abcd1234efgh
+                    tag: order-1042
+                    createdAt: '2026-11-09T12:40:02.000Z'
+                    startedAt: null
+                    finishedAt: null
+                    result: null
+                    error: null
+                pagination: { nextCursor: null, hasMore: false }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /render-jobs/{id}:
     get:
       tags: [Render]
@@ -1074,6 +1254,7 @@ paths:
                       progress: 0.42
                       format: mp4
                       templateId: clx8m2k3p0004abcd1234efgh
+                      tag: null
                       createdAt: '2026-11-09T12:36:24.161Z'
                       startedAt: '2026-11-09T12:36:24.165Z'
                       finishedAt: null
@@ -1087,6 +1268,7 @@ paths:
                       progress: 1
                       format: mp4
                       templateId: clx8m2k3p0004abcd1234efgh
+                      tag: null
                       createdAt: '2026-11-09T12:36:24.161Z'
                       startedAt: '2026-11-09T12:36:24.165Z'
                       finishedAt: '2026-11-09T12:36:38.786Z'
@@ -1109,6 +1291,7 @@ paths:
                       progress: 0
                       format: mp4
                       templateId: clx8m2k3p0004abcd1234efgh
+                      tag: null
                       createdAt: '2026-11-09T12:37:57.100Z'
                       startedAt: '2026-11-09T12:37:57.105Z'
                       finishedAt: '2026-11-09T12:37:57.264Z'
@@ -1128,6 +1311,43 @@ paths:
                 message: Render job clx8n0q1r0008abcd1234efgh not found in this workspace
         '429': { $ref: '#/components/responses/RateLimited' }
 
+  /render-jobs/{id}/cancel:
+    post:
+      tags: [Render]
+      operationId: cancelRenderJob
+      summary: Cancel a render job
+      description: |
+        Cancels a render job that is still `queued`: it becomes `canceled`,
+        nothing is rendered and no credits are charged. The request's
+        `webhookUrl` gets `{ "event": "render.canceled", "job": … }`;
+        webhook subscriptions get no event. A job that already started or
+        ended can't be canceled (`409`).
+      parameters:
+        - in: path
+          name: id
+          required: true
+          description: The `jobId` from the `202` answer of `POST /render`.
+          schema: { type: string, maxLength: 64 }
+      responses:
+        '200':
+          description: The job, now `canceled`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job]
+                properties:
+                  job: { $ref: '#/components/schemas/RenderJob' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The job already started or ended.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { error: CONFLICT, message: The render job already started (running) }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /renders:
     get:
       tags: [Render]
@@ -3416,6 +3636,7 @@ webhooks:
                 progress: 1
                 format: mp4
                 templateId: clx8m2k3p0004abcd1234efgh
+                tag: null
                 createdAt: '2026-11-09T12:38:36.161Z'
                 startedAt: '2026-11-09T12:38:36.165Z'
                 finishedAt: '2026-11-09T12:38:50.188Z'
@@ -3542,8 +3763,8 @@ webhooks:
         - in: header
           name: X-Webhook-Event
           required: true
-          description: '`render.completed` or `render.failed`, as in the body.'
-          schema: { type: string, enum: [render.completed, render.failed] }
+          description: '`render.completed`, `render.failed` or `render.canceled`, as in the body.'
+          schema: { type: string, enum: [render.completed, render.failed, render.canceled] }
         - in: header
           name: X-Render-Job
           required: true
@@ -4432,6 +4653,20 @@ components:
           type: string
           maxLength: 1000
           description: Plain text; a newline starts a new line. Styling tags are stripped.
+        words:
+          type: array
+          description: |
+            Optional: when each word of `text` (split at spaces and
+            newlines) is spoken, in order, one entry per word. Transcribed
+            cues have them; word highlighting and words appearing one by one
+            follow them. Without them the cue's time is shared out by word
+            length.
+          items:
+            type: object
+            required: [start, end]
+            properties:
+              start: { type: number, minimum: 0, description: Seconds on the video's timeline. }
+              end: { type: number, description: 'Seconds, not before `start`.' }
 
     RenderRequest:
       type: object
@@ -4461,19 +4696,30 @@ components:
           default: false
           description: |
             Run as a render job and answer `202` with its `jobId` at once
-            (see `GET /render-jobs/{id}`). MP4 renders are always jobs; this
-            makes the request return without waiting.
+            (see `GET /render-jobs/{id}`). Videos (`mp4`, `webm`, `gif`) are
+            always jobs; this makes the request return without waiting.
         webhookUrl:
           type: string
           format: uri
           maxLength: 2048
           description: |
-            Render jobs only (`"async": true` or an MP4): JamFrame POSTs
-            `{ "event": "render.completed" | "render.failed", "job": … }`
+            Render jobs only (`"async": true` or a video): JamFrame POSTs
+            `{ "event": "render.completed" | "render.failed" | "render.canceled", "job": … }`
             here when the job ends (see the `renderJobCallback` webhook).
             Must be `https://` in production and must not point to a
             private or loopback address. Sending it with a synchronous
             image or PDF render is a `400`.
+        tag:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: |
+            Render jobs only (`"async": true` or a video): your own text,
+            such as an order id. It comes back as the job's `tag` in
+            `GET /render-jobs/{id}`, the job list, `webhookUrl` callbacks
+            and `render.*` webhook events. Sending it with a synchronous
+            image or PDF render is a `400`.
+          example: order-1042
         expiresIn:
           type: integer
           minimum: 1
@@ -4502,8 +4748,25 @@ components:
           type: string
           minLength: 2
           maxLength: 35
-          description: The language to translate into with `translate`, a BCP 47 tag such as `es`, `fr`, `pt-BR` or `zh-Hant`.
+          description: |
+            The design's language, a BCP 47 tag such as `es`, `fr`,
+            `pt-BR`, `tr` or `zh-Hant`. On its own it costs nothing and
+            changes no text: the render follows the language's rules, so
+            uppercase is right in Turkish (`i` becomes `İ`), lines break
+            where Chinese, Japanese, Korean and Thai allow, and Chinese,
+            Japanese and Korean characters take that language's shapes.
+            With `translate`, it is also the language to translate into.
           example: es
+        translateNote:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: |
+            With `translate` only: what the design is about, so the
+            translation picks the right words, e.g. `real estate listing`
+            or `menu of an Italian restaurant`. A different note is
+            translated (and cached) apart.
+          example: real estate listing
         ai:
           type: object
           additionalProperties: false
@@ -4525,31 +4788,52 @@ components:
       properties:
         type:
           type: string
-          enum: [url, base64]
+          enum: [url, base64, file]
           default: url
           description: |
             `url` stores each file and returns a link to it that works for
             `expiresIn` seconds. `base64` returns the file bytes inline and
-            stores nothing.
+            stores nothing. `file` answers with the file itself as the body
+            (its `Content-Type`, and `Content-Disposition` with
+            `response.name` or the render id) and the render's facts in
+            `X-Render-Id`, `X-Render-Credits`, `X-Render-Pages`,
+            `X-Render-Ms`, `X-Render-AI-Credits` (renders with AI) and
+            `X-Render-Warnings` (a JSON array of at most 5); nothing is
+            stored. `file` is for one file: an image of one page (pick it
+            with `includePages`) or a PDF; an image render that would make
+            several is a `400`, and so are videos, `sizes`, `async`,
+            `webhookUrl` and `expiresIn`. Errors are the usual JSON.
         format:
           type: string
-          enum: [png, jpeg, jpg, webp, pdf, mp4]
+          enum: [png, jpeg, jpg, webp, pdf, mp4, webm, gif]
           default: png
           description: |
-            Output format. `jpg` is an alias of `jpeg`. `mp4` renders a
-            video (H.264, 30 fps, AAC audio when the template has a track,
-            subtitles burned in) as a render job.
+            Output format. `jpg` is an alias of `jpeg`. `mp4`, `webm` and
+            `gif` render a video of the pages as a render job: `mp4` is
+            H.264 with AAC sound, `webm` VP9 with Opus sound (smaller files
+            for the web), `gif` an animated GIF that loops, without sound
+            (15 frames a second unless `frameRate` says otherwise). GIFs are
+            large: an 11-second 1080×1920 reel is about 57 MB, so render
+            them smaller (`size`, e.g. `540x960`: about a third), at a lower
+            `frameRate` or `quality`; a GIF over 15 MB comes with a warning.
+            A WebM can be at most 120 seconds long and a GIF 30 (an MP4 has
+            only the plan's limit). Subtitles are burned into all three.
         scale:
           type: integer
           minimum: 1
           maximum: 3
           default: 1
-          description: Pixel density for images (2 = twice the canvas size). Ignored for PDF and MP4 (videos are the canvas size).
+          description: Pixel density for images (2 = twice the canvas size). Ignored for PDF and videos (videos are the canvas size).
         quality:
           type: integer
           minimum: 1
           maximum: 100
-          description: Compression quality for `jpeg` and `webp`. Ignored for `png`, `pdf` and `mp4`.
+          description: |
+            Compression quality for `jpeg`, `webp` and videos: higher is
+            sharper and bigger. For `mp4` and `webm` it sets the encoder's
+            quality (about 78 is the default for `mp4`, 74 for `webm`); for
+            `gif` the number of colours (256 at 100, the default; fewer
+            makes a smaller file). Ignored for `png` and `pdf`.
         includePages:
           type: array
           maxItems: 50
@@ -4580,7 +4864,7 @@ components:
           description: |
             Smart Resize: render each of these sizes (same values as
             `size`) in one synchronous call; `content` is then one entry per
-            size (`SizedContent`). Not with `size`, `mp4`, `async` or
+            size (`SizedContent`). Not with `size`, a video, `async` or
             `base64`. Credits: 1 per page per size. Two values that name the
             same output (`story` and `1080x1920`) are a `400`, and so is a
             call that would render more than 30 pages in all (pages ×
@@ -4590,10 +4874,146 @@ components:
           type: string
           enum: [srt, vtt]
           description: |
-            MP4 only: also store the video's subtitles as an `.srt` or
-            `.vtt` file next to the MP4 and return its URL as
-            `data.subtitles`. Free. Without subtitles the file has no cues
-            (and a warning says so).
+            `mp4` and `webm` only: also store the video's subtitles as an
+            `.srt` or `.vtt` file next to the video and return its URL as
+            `data.subtitles`. Free. Its times are the video file's own (a
+            part from `from` starts at 0). Without subtitles the file has no
+            cues (and a warning says so). Not with `splitPages`.
+        frameRate:
+          type: integer
+          minimum: 1
+          maximum: 30
+          description: |
+            Videos only: frames a second. Default 30 (`gif`: 15). Fewer
+            frames make a smaller file; the video's length and the credits
+            stay the same.
+          example: 24
+        length:
+          type: number
+          minimum: 1
+          maximum: 180
+          description: |
+            Videos only: how long the video lasts, in seconds. The pages
+            are stretched or shortened to fit, each keeping its share of
+            the video (and at least 1 s); their layers' animations keep
+            their own times. The plan's length limit and the credits follow
+            the new length. With `splitPages`, each video lasts this long.
+          example: 15
+        from:
+          type: number
+          minimum: 0
+          description: |
+            Videos only: render only the part of the video from this second
+            on (seconds on the video's timeline, after `length`). Its
+            animations, clips, sound and subtitles are where they would be
+            in the whole video. The plan's limit and the credits count only
+            the part. Not with `splitPages`.
+          example: 2
+        to:
+          type: number
+          exclusiveMinimum: 0
+          description: |
+            Videos only: end the part at this second of the video's timeline
+            (default: the end). Must be after `from`.
+          example: 12
+        splitPages:
+          type: boolean
+          default: false
+          description: |
+            Videos only: one video per page instead of one video of every
+            page. Each is the page rendered on its own, as with
+            `includePages: [n]`: no transitions, the template's audio track
+            from its start, its own page track and clips. `content` is then
+            a list (one URL per page) and `durations` each video's length.
+            Credits are each video's seconds, rounded up; the plan's length
+            limit is for all the videos together. Not with `from`, `to`,
+            `transition` or `subtitles`.
+        transition:
+          description: |
+            Videos only: use this transition between every page instead of the
+            ones saved in the template. A type name (its default length,
+            0.5 s), an object with `type` and `duration`, or `none` for hard
+            cuts everywhere. Leave it out to keep the template's own. As in
+            the editor, each transition overlaps two pages (so the video is
+            shorter, and costs less, by its duration) and is at most half of
+            either page.
+
+            Types: `fade` (crossfade), `fadeBlack`, `fadeWhite` (fade
+            through black / white), `blur`, `slideLeft`, `slideRight`,
+            `slideUp`, `slideDown` (both pages move), `whip` (a fast blurred
+            slide), `stack` (the next page slides up over this one), `wipe`
+            (left to right), `wipeLeft`, `wipeUp`, `diagonal`, `split` (opens
+            from the centre), `circle`, `zoom` (zoom in), `zoomOut`, `spin`,
+            `flip`.
+          oneOf:
+            - type: string
+              enum: [none, fade, fadeBlack, fadeWhite, blur, slideLeft, slideRight, slideUp, slideDown, whip, stack, wipe, wipeLeft, wipeUp, diagonal, split, circle, zoom, zoomOut, spin, flip]
+            - type: object
+              additionalProperties: false
+              required: [type]
+              properties:
+                type:
+                  type: string
+                  enum: [none, fade, fadeBlack, fadeWhite, blur, slideLeft, slideRight, slideUp, slideDown, whip, stack, wipe, wipeLeft, wipeUp, diagonal, split, circle, zoom, zoomOut, spin, flip]
+                duration:
+                  type: number
+                  minimum: 0.1
+                  maximum: 2
+                  default: 0.5
+                  description: Seconds the two pages overlap.
+          examples: [fade, none, { type: flip, duration: 0.8 }]
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: |
+            A name for the files, any format: the links end in it, and a
+            download keeps it (instead of a random name). It is cleaned into
+            a safe ASCII name: a file extension at the end is dropped,
+            accents are dropped, spaces and dots become `-`, only letters,
+            digits, `_` and `-` are kept, at most 100 characters; case is
+            kept. `Jane Doe certificate` becomes `Jane-Doe-certificate.pdf`.
+            When a render makes several files, each one ends in its page
+            (`-p1`, `-p2`…; and `-s1`… per size), and the
+            answer's `name` is the cleaned name. A name with no letter or
+            digit is a `400`. A PDF without `pdf.title` takes the name as
+            written as its title.
+          example: Jane Doe certificate
+        pdf:
+          type: object
+          additionalProperties: false
+          description: |
+            PDF only (`"format": "pdf"`): the document information PDF
+            readers show (File → Properties) and search engines read. Every
+            PDF also names JamFrame as its producer and creator. Each field
+            is optional; the keywords are written as one list, joined with
+            ", ". Without a `title`, the title is `response.name` as written;
+            with neither and `cmyk`, the template's name (PDF/X needs one).
+            `dpi` sets the paper size instead (see below).
+          properties:
+            title: { type: string, minLength: 1, maxLength: 300 }
+            author: { type: string, minLength: 1, maxLength: 200 }
+            subject: { type: string, minLength: 1, maxLength: 300 }
+            keywords:
+              type: array
+              minItems: 1
+              maxItems: 20
+              items: { type: string, minLength: 1, maxLength: 100 }
+            dpi:
+              type: integer
+              minimum: 48
+              maximum: 960
+              description: |
+                The paper size: how many of the design's pixels make one
+                inch. Without it, 96 (the editor's print sizes are made at
+                96, so A4 is 794×1123). For a design made at print pixel
+                sizes, send the resolution it was made at: a 2480×3508
+                design with `"dpi": 300` prints as A4 (595 × 842 points).
+                Text and shapes stay sharp at any size; links shrink with
+                the page. It doesn't change `compress.dpi`, which sets the
+                resolution of the PDF's pictures.
+              example: 300
+          example: { title: Invoice 1042, author: Acme Ltd, subject: Invoice for November 2026, keywords: [invoice, acme] }
         cmyk:
           description: |
             **Experimental.** PDF only (`"format": "pdf"`); off by default.
@@ -4603,7 +5023,9 @@ components:
             intent and is labelled PDF/X-4 when it qualifies. `true` uses
             `fogra39`. Semi-transparent areas blend in CMYK, as PDF/X-4
             requires, so overlaps can look slightly different from the
-            screen. The options and the output may still change.
+            screen. Layers' links are left out (PDF/X allows no clickable
+            areas on the page), with a warning. The options and the output
+            may still change.
           oneOf:
             - type: boolean
             - type: object
@@ -4733,12 +5155,12 @@ components:
           enum: [url, base64]
         format:
           type: string
-          enum: [png, jpeg, webp, pdf, mp4]
+          enum: [png, jpeg, webp, pdf, mp4, webm, gif]
           description: The output format (`jpg` requests report `jpeg`).
         pages:
           type: array
           items: { type: integer, minimum: 1 }
-          description: The template pages that were rendered (for MP4, the scenes in order).
+          description: The template pages that were rendered (for a video, the scenes in order).
         credits:
           type: integer
           description: Credits charged (1 per image or PDF page; 1 per second of video output, rounded up; with `sizes`, 1 per page per size).
@@ -4750,17 +5172,25 @@ components:
           description: Server-side render time in milliseconds.
         duration:
           type: number
-          description: MP4 only. The video's length in seconds (its frames / 30; each scene transition overlaps two scenes and shortens it).
+          description: Videos only. The video's length in seconds (its frames at 30 fps; each scene transition overlaps two scenes and shortens it). With `splitPages`, all the videos together.
+        durations:
+          type: array
+          items: { type: number }
+          description: Videos with `splitPages` only. Each video's length in seconds, in the order of `urls`.
+        name:
+          type: string
+          description: With `response.name` only. The files' cleaned name, without the extension.
         subtitles:
           type: string
-          description: MP4 with `response.subtitles` only. A link to the `.srt` / `.vtt` file, until `expiresAt`.
+          description: Videos with `response.subtitles` only. A link to the `.srt` / `.vtt` file, until `expiresAt`.
         aiCredits:
           type: integer
           minimum: 0
           description: |
-            Templates with AI layers, or `translate`: AI credits charged for
-            this render (once for every size, page and frame), 0 when every
-            result came from the cache. Omitted for renders without AI.
+            Templates with AI layers, `translate`, or automatic subtitles
+            (`subtitles: "auto"`): AI credits charged for this render (once
+            for every size, page and frame), 0 when every result came from
+            the cache. Omitted for renders without AI.
         permanentUrls:
           type: array
           items: { type: string, format: uri }
@@ -4807,7 +5237,7 @@ components:
             render's files.
         format:
           type: string
-          enum: [png, jpeg, webp, pdf, mp4]
+          enum: [png, jpeg, webp, pdf, mp4, webm, gif]
         pages:
           type: integer
           minimum: 0
@@ -5290,13 +5720,16 @@ components:
         A render job: an MP4 render, or a render sent with
         `"async": true`. Also the `data` of `render.*` webhook events and
         the `job` of `webhookUrl` callbacks.
-      required: [id, status, progress, format, templateId, createdAt, startedAt, finishedAt, result, error]
+      required: [id, status, progress, format, templateId, tag, createdAt, startedAt, finishedAt, result, error]
       properties:
         id: { type: string }
         status:
           type: string
-          enum: [queued, running, succeeded, failed]
-          description: '`succeeded` and `failed` are final.'
+          enum: [queued, running, succeeded, failed, canceled]
+          description: |
+            `succeeded`, `failed` and `canceled` are final. `canceled`: the
+            job was canceled before it started (`POST /render-jobs/{id}/cancel`);
+            nothing was rendered or charged.
         progress:
           type: number
           minimum: 0
@@ -5309,10 +5742,13 @@ components:
             once (from 0) and is charged only when it succeeds.
         format:
           type: string
-          enum: [png, jpeg, webp, pdf, mp4]
+          enum: [png, jpeg, webp, pdf, mp4, webm, gif]
         templateId:
           type: [string, 'null']
           description: The template rendered. `null` when it has since been deleted.
+        tag:
+          type: [string, 'null']
+          description: The `tag` sent with the render request, or `null`.
         createdAt: { type: string, format: date-time }
         startedAt:
           type: [string, 'null']
@@ -5352,7 +5788,7 @@ components:
       properties:
         event:
           type: string
-          enum: [render.completed, render.failed]
+          enum: [render.completed, render.failed, render.canceled]
         job: { $ref: '#/components/schemas/RenderJob' }
     DesignGenerateCallback:
       type: object

@@ -6,7 +6,16 @@ from typing import Any, List
 import httpx
 import pytest
 
-from jamframe import AsyncClient, InternalServerError, RateLimitError, RenderJobFailedError
+from jamframe import (
+    AsyncClient,
+    BadRequestError,
+    ConflictError,
+    InternalServerError,
+    RateLimitError,
+    RenderJobCanceledError,
+    RenderJobFailedError,
+    SDKError,
+)
 
 from .conftest import DESIGN, POST, RESULT, FakeTime, MockAPI, job, json_response, make_async_client
 
@@ -48,6 +57,100 @@ def test_async_render_and_wait_failed(api: MockAPI, fake_time: FakeTime) -> None
     with pytest.raises(RenderJobFailedError):
         run(client.render_and_wait("tpl_1"))
     assert api.body(0)["async"] is True
+
+
+def test_async_render_and_wait_canceled(api: MockAPI, fake_time: FakeTime) -> None:
+    api.add("POST", "/render", json_response(202, {"data": {"jobId": "job_1", "status": "queued"}}))
+    api.add("GET", "/render-jobs/job_1", json_response(200, {"job": job("queued")}), json_response(200, {"job": job("canceled")}))
+    client = make_async_client(api, fake_time)
+    with pytest.raises(RenderJobCanceledError) as info:
+        run(client.render_and_wait("tpl_1", tag="order-1042"))
+    assert str(info.value) == "The render job was canceled. No credits were charged."
+    assert info.value.job["status"] == "canceled"
+    assert api.body(0)["tag"] == "order-1042"
+    assert fake_time.sleeps == [1.0]
+
+
+def test_async_wait_stops_on_an_unknown_status(api: MockAPI, fake_time: FakeTime) -> None:
+    api.add("GET", "/render-jobs/job_1", json_response(200, {"job": job("archived")}))
+    client = make_async_client(api, fake_time)
+    with pytest.raises(SDKError, match="'archived'"):
+        run(client.render_jobs.wait("job_1"))
+    assert fake_time.sleeps == []
+    assert len(api.requests) == 1
+
+
+def test_async_render_jobs_list_iter_and_cancel(api: MockAPI, fake_time: FakeTime) -> None:
+    api.add(
+        "GET",
+        "/render-jobs",
+        json_response(200, {"jobs": [job("queued", id="a")], "pagination": {"nextCursor": "a", "hasMore": True}}),
+        json_response(200, {"jobs": [job("queued", id="b")], "pagination": {"nextCursor": None, "hasMore": False}}),
+    )
+    api.add("POST", "/render-jobs/a/cancel", json_response(200, {"job": job("canceled", id="a")}))
+    api.add(
+        "POST",
+        "/render-jobs/b/cancel",
+        json_response(409, {"error": "CONFLICT", "message": "The render job already finished (succeeded)"}),
+    )
+    client = make_async_client(api, fake_time)
+
+    async def go() -> List[str]:
+        return [j["id"] async for j in client.render_jobs.iter(status="queued", limit=1)]
+
+    assert run(go()) == ["a", "b"]
+    assert [r.url.params.get("cursor") for r in api.requests] == [None, "a"]
+    assert all(r.url.params["status"] == "queued" for r in api.requests)
+    page = run(client.render_jobs.list(status="queued", cursor="a"))
+    assert page["jobs"][0]["id"] == "b"
+    assert run(client.render_jobs.cancel("a"))["status"] == "canceled"
+    with pytest.raises(ConflictError) as info:
+        run(client.render_jobs.cancel("b"))
+    assert info.value.message == "The render job already finished (succeeded)"
+
+
+def test_async_render_file(api: MockAPI, fake_time: FakeTime) -> None:
+    pdf = b"%PDF-1.7 ..."
+    headers = {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": 'inline; filename="invoice-1042.pdf"',
+        "X-Render-Id": "rnd_9",
+        "X-Render-Credits": "2",
+        "X-Render-Pages": "1,2",
+        "X-Render-Ms": "1840",
+        "X-Render-Warnings": '["Unknown key: titel"]',
+    }
+    api.add(
+        "POST",
+        "/render",
+        httpx.Response(200, content=pdf, headers=headers),
+        json_response(400, {"error": "VALIDATION_ERROR", "message": 'response.type "file" can\'t be used with a video'}),
+    )
+    client = make_async_client(api, fake_time)
+    file = run(client.render_file("tpl_1", response={"format": "pdf", "name": "invoice-1042"}))
+    assert file.content == pdf
+    assert (file.content_type, file.file_name, file.render_id) == ("application/pdf", "invoice-1042.pdf", "rnd_9")
+    assert (file.credits, file.pages, file.duration_ms, file.ai_credits) == (2, [1, 2], 1840, None)
+    assert file.warnings == ["Unknown key: titel"]
+    assert api.body() == {"templateId": "tpl_1", "response": {"format": "pdf", "name": "invoice-1042", "type": "file"}}
+    with pytest.raises(BadRequestError) as info:
+        run(client.render_file("tpl_1", response={"format": "mp4"}))
+    assert info.value.code == "VALIDATION_ERROR"
+    assert len(api.requests) == 2
+
+
+def test_async_render_refuses_the_file_type(api: MockAPI, fake_time: FakeTime) -> None:
+    client = make_async_client(api, fake_time)
+    with pytest.raises(SDKError, match="render_file"):
+        run(client.render("tpl_1", response={"type": "file"}))
+    assert api.requests == []
+
+
+def test_async_wait_refuses_a_success_without_result(api: MockAPI, fake_time: FakeTime) -> None:
+    api.add("GET", "/render-jobs/job_1", json_response(200, {"job": job("succeeded", result=None)}))
+    client = make_async_client(api, fake_time)
+    with pytest.raises(SDKError, match="without a result"):
+        run(client.render_jobs.wait("job_1"))
 
 
 def test_async_iter_designs(api: MockAPI, fake_time: FakeTime) -> None:

@@ -25,12 +25,14 @@ from .errors import (
     PaymentRequiredError,
     PermissionDeniedError,
     RateLimitError,
+    RenderJobCanceledError,
     RenderJobFailedError,
     SDKError,
     UnprocessableEntityError,
     WaitTimeoutError,
     WebhookSignatureError,
 )
+from .types import RenderFile
 from .webhooks import construct_event, verify_signature
 
 # Brand-named aliases. A rename touches only these two lines here.
@@ -55,6 +57,8 @@ __all__ = [
     "PermissionDeniedError",
     "JamFrame",
     "RateLimitError",
+    "RenderFile",
+    "RenderJobCanceledError",
     "RenderJobFailedError",
     "SDKError",
     "UnprocessableEntityError",

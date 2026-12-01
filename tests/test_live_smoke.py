@@ -4,10 +4,11 @@
     JAMFRAME_SMOKE_BASE_URL=http://localhost:3100 \\
     pytest tests/test_live_smoke.py -s
 
-Spends 2 credits (one sync PNG, one async PNG of a library template). Posts
-to a social account only when the workspace has an active *sandbox* account
-(simulated posting); otherwise that test is skipped. Creates one webhook
-subscription and deletes it.
+Spends 3 or 4 credits, all PNGs of a library template: one sync, one async,
+one as the file itself, and one more async render job that is canceled if it
+hasn't started yet. Posts to a social account only when the workspace has an
+active *sandbox* account (simulated posting); otherwise that test is skipped.
+Creates one webhook subscription and deletes it.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from typing import Any, Dict, Iterator
 
 import pytest
 
-from jamframe import AsyncClient, Client, file_urls
+from jamframe import AsyncClient, Client, ConflictError, file_urls
 from jamframe._brand import SMOKE_API_KEY_ENV, SMOKE_BASE_URL_ENV
 from jamframe.types import DesignDetail
 
@@ -88,6 +89,28 @@ def test_render_and_wait(client: Client, template: DesignDetail) -> None:
     assert job["status"] == "succeeded" and job["result"] is not None
     assert file_urls(job["result"]["content"])[0].startswith("http")
     print(f"\nasync render job {job['id']}: succeeded in {time.monotonic() - started:.1f} s")
+
+
+def test_render_file(client: Client, template: DesignDetail) -> None:
+    file = client.render_file(template["id"], response={"format": "png", "name": "Python SDK smoke test"})
+    assert file.content.startswith(b"\x89PNG") and file.content_type == "image/png"
+    assert file.file_name == "Python-SDK-smoke-test.png"
+    assert file.render_id and file.credits == 1 and file.pages == [1]
+    print(f"\nrender_file {file.render_id}: {len(file.content)} bytes as {file.file_name}")
+
+
+def test_render_job_tag_list_and_cancel(client: Client, template: DesignDetail) -> None:
+    """The job is canceled if it hasn't started yet; otherwise it renders (1 credit)."""
+    accepted = client.render_async(template["id"], response={"format": "png"}, tag="python-sdk-smoke")
+    try:
+        job = client.render_jobs.cancel(accepted["jobId"])
+        assert job["status"] == "canceled"
+    except ConflictError:
+        job = client.render_jobs.wait(accepted["jobId"], timeout=120)
+    assert job["tag"] == "python-sdk-smoke"
+    listed = client.render_jobs.list(status=job["status"], limit=20)
+    assert accepted["jobId"] in [j["id"] for j in listed["jobs"]]
+    print(f"\nrender job {job['id']}: {job['status']}, tag {job['tag']}")
 
 
 def test_renders_list_finds_the_render(client: Client, rendered: Dict[str, Any]) -> None:

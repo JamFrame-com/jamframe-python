@@ -1,9 +1,9 @@
 # jamframe (Python)
 
 The Python client for the [JamFrame](https://jamframe.com) API: render your
-templates to images, carousels, PDFs and MP4 videos, design new templates
-with AI, run workflows, post to social accounts and read their analytics,
-and verify webhooks.
+templates to images, carousels, PDFs and videos (MP4, WebM, GIF), design new
+templates with AI, run workflows, post to social accounts and read their
+analytics, and verify webhooks.
 
 - Python 3.9 or later. One dependency: [httpx](https://www.python-httpx.org/).
 - Sync (`Client`) and async (`AsyncClient`) clients with the same methods.
@@ -128,7 +128,18 @@ for entry in r["data"]["content"]:
 r["data"]["urls"]              # every file's link in one list
 
 # Translate every text layer with AI (AI credits; cached per text and language).
-client.render("tpl_id", translate=True, lang="es", ai={"onError": "fallback"})
+# translate_note tells the AI what the design is about.
+client.render("tpl_id", translate=True, lang="es", translate_note="real estate listing",
+              ai={"onError": "fallback"})
+
+# lang on its own is free and changes no text. It sets the design's language,
+# so uppercase is right in Turkish and Chinese, Japanese and Korean lines break well.
+client.render("tpl_id", {"city": "istanbul"}, lang="tr")
+
+# Name the files, and fill in the PDF's title, author, subject and keywords.
+r = client.render("tpl_id", response={"format": "pdf", "name": "Invoice 1042",
+                                      "pdf": {"title": "Invoice 1042", "author": "Acme Ltd"}})
+r["data"]["name"]              # 'Invoice-1042' (the cleaned name)
 ```
 
 `jamframe.file_urls(content)` flattens any `content` (a URL, a list of URLs
@@ -141,9 +152,35 @@ or the per-size entries) into a list of URLs. File links work for
 `"compress": True` (or `{"preset": "printer"}`) makes the file smaller.
 Their options and output may still change.
 
+`"pdf": {"dpi": 300}` sets the paper size for a design made at print pixel
+sizes: a 2480×3508 design at 300 dpi prints as A4.
+
+### The file itself
+
+`render_file()` gives you the file's bytes instead of a link. Use it for one
+image (one page) or a PDF. Nothing is stored.
+
+```python
+from pathlib import Path
+
+file = client.render_file("tpl_id", {"customer_name": "Jane Doe"},
+                          response={"format": "pdf", "name": "invoice-1042"})
+Path(file.file_name or "invoice.pdf").write_bytes(file.content)
+file.content_type   # 'application/pdf'
+file.file_name      # 'invoice-1042.pdf'
+file.render_id, file.credits, file.pages, file.duration_ms, file.warnings
+```
+
+`file.ai_credits` is set when the render used AI. Errors raise the usual
+exceptions. Videos, `sizes` and an image render that makes more than one
+file are a `400`: pick one page with `includePages`, or render a PDF.
+`render()` refuses `"type": "file"` before it sends anything: use
+`render_file()` for that.
+
 ### Videos and render jobs
 
-MP4 renders, and any render sent as `async`, run as **render jobs**.
+Videos (`mp4`, `webm`, `gif`), and any render sent as `async`, run as
+**render jobs**.
 
 ```python
 # Simplest: render() waits. The API answers an MP4 within 90 s, or hands
@@ -165,16 +202,69 @@ done["result"]["content"]
 
 # Queue and wait in one call.
 done = client.render_and_wait("tpl_id", {"title": "New menu"}, response={"format": "mp4"})
+
+# Video options: frame rate, length in seconds, one transition between every page.
+client.render("tpl_id", response={"format": "webm", "frameRate": 24, "length": 15,
+                                  "transition": {"type": "flip", "duration": 0.8}})
+# Only part of the video (seconds 2 to 12), or one GIF per page.
+client.render("tpl_id", response={"format": "mp4", "from": 2, "to": 12})
+r = client.render("tpl_id", response={"format": "gif", "splitPages": True})
+r["data"]["content"], r["data"]["durations"]   # one URL and one length per page
+
+# Subtitles made from the video's own sound, word by word (AI credits: 1 per minute).
+client.render("tpl_id", {"subtitles": "auto"}, response={"format": "mp4"})
 ```
 
 A failed job raises `RenderJobFailedError` (`.code`, `.message`, `.job`;
-failed renders cost nothing). Running past the timeout raises
-`WaitTimeoutError` (`.job_id`, `.last_job`); the job keeps running, so you
-can wait again.
+failed renders cost nothing). A canceled job raises `RenderJobCanceledError`
+(`.message`, `.job`). Running past the timeout raises `WaitTimeoutError`
+(`.job_id`, `.last_job`); the job keeps running, so you can wait again. The
+wait stops with an error on a job status this SDK doesn't know, or on a
+`succeeded` job without a `result`, so it never waits for nothing.
 
 The `webhook_url` callback is not signed. Treat it as a hint and fetch the
 job with `render_jobs.get()` before trusting it, or subscribe to the signed
-`render.completed` / `render.failed` webhook events instead.
+`render.completed` / `render.failed` webhook events instead. The callback
+gets `render.completed`, `render.failed` or `render.canceled`.
+
+### Tag a job
+
+Add `tag` (up to 1,024 characters, such as your order id) to a render job.
+It comes back as the job's `tag`: in `render_jobs.get()`, the job list, the
+`webhook_url` callback and the `render.*` webhook events.
+
+```python
+job = client.render_async("tpl_id", {"title": "New menu"}, response={"format": "mp4"},
+                          tag="order-1042")
+client.render_jobs.get(job["jobId"])["tag"]   # 'order-1042'
+```
+
+`tag` is for render jobs only. A still image or PDF rendered without
+`async` and with a `tag` is a `400`.
+
+### List jobs
+
+```python
+page = client.render_jobs.list(status="queued", limit=20)   # newest first
+page["jobs"], page["pagination"]["nextCursor"]
+
+# Every job, page after page. status is queued, running, succeeded, failed or canceled.
+for job in client.render_jobs.iter(status="failed"):
+    print(job["id"], job["tag"], job["error"])
+```
+
+### Cancel a job
+
+```python
+from jamframe import ConflictError
+
+try:
+    job = client.render_jobs.cancel(job_id)   # now "canceled"; nothing is charged
+except ConflictError:
+    pass                                       # it already started or ended
+```
+
+Only a job that is still `queued` can be canceled.
 
 ## Render log
 
@@ -375,9 +465,9 @@ to users) and `detail`:
 A body that isn't the API's JSON envelope (a proxy's HTML page) still
 raises the right class, with `code` `HTTP_<status>`. Network failures raise
 `APIConnectionError`, timeouts `APITimeoutError`. A failed render job raises
-`RenderJobFailedError`, a failed AI design `DesignJobFailedError`, a wait
-past its timeout `WaitTimeoutError`. Everything derives from
-`jamframe.SDKError`.
+`RenderJobFailedError`, a canceled one `RenderJobCanceledError`, a failed
+AI design `DesignJobFailedError`, a wait past its timeout
+`WaitTimeoutError`. Everything derives from `jamframe.SDKError`.
 
 ```python
 from jamframe import PaymentRequiredError, BadRequestError
@@ -402,7 +492,7 @@ except BadRequestError as e:
   or a subscription isn't retried: it may have happened before the error.
 - Backoff is 0.5 s, 1 s, 2 s … (at most 8 s), with jitter.
 - `timeout` (default 120 s) is per HTTP request. It must cover a synchronous
-  MP4, which the API holds for up to 90 s. Waiting for a job has its own
+  video, which the API holds for up to 90 s. Waiting for a job has its own
   `timeout` / `wait_timeout` (default 600 s).
 
 ```python
@@ -455,9 +545,10 @@ values, and the async client has the same methods as the sync one.
 Monday, so a new API feature shows up as a failing check.
 
 The live smoke test runs only when `JAMFRAME_SMOKE_API_KEY` is set. It
-renders 2 PNGs of a library template (2 credits), lists designs and
-renders, signs a URL, reads AI status, workflows and analytics, creates and
-deletes a webhook subscription, and posts to an active *sandbox* social
+renders 3 or 4 PNGs of a library template (one as the file itself, and one
+render job it tries to cancel; 3 or 4 credits), lists designs, renders and
+render jobs, signs a URL, reads AI status, workflows and analytics, creates
+and deletes a webhook subscription, and posts to an active *sandbox* social
 account if the workspace has one:
 
 ```sh

@@ -8,8 +8,20 @@ import httpx
 import pytest
 
 import jamframe
-from jamframe import Client, NotFoundError, RenderJobFailedError, SDKError, WaitTimeoutError, file_urls
-from jamframe._base import normalize_base_url
+from jamframe import (
+    APIError,
+    BadRequestError,
+    Client,
+    ConflictError,
+    NotFoundError,
+    RenderFile,
+    RenderJobCanceledError,
+    RenderJobFailedError,
+    SDKError,
+    WaitTimeoutError,
+    file_urls,
+)
+from jamframe._base import content_disposition_filename, normalize_base_url
 
 from .conftest import (
     BASE,
@@ -184,6 +196,84 @@ def test_render_and_wait_failed(api: MockAPI, client: Client) -> None:
     assert info.value.job["status"] == "failed"
 
 
+def test_render_sends_tag_lang_and_translate_note(api: MockAPI, client: Client) -> None:
+    api.add(
+        "POST",
+        "/render",
+        json_response(202, {"data": {"jobId": "job_1", "status": "queued"}}),
+        json_response(200, {"data": RESULT}),
+    )
+    client.render_async("tpl_1", response={"format": "webm", "frameRate": 24}, tag="order-1042", lang="tr")
+    assert api.body() == {
+        "templateId": "tpl_1",
+        "response": {"format": "webm", "frameRate": 24},
+        "async": True,
+        "tag": "order-1042",
+        "lang": "tr",
+    }
+    client.render("tpl_1", translate=True, lang="es", translate_note="real estate listing")
+    assert api.body() == {"templateId": "tpl_1", "translate": True, "lang": "es", "translateNote": "real estate listing"}
+
+
+def test_render_and_wait_canceled(api: MockAPI, client: Client, fake_time: FakeTime) -> None:
+    api.add("POST", "/render", json_response(202, {"data": {"jobId": "job_1", "status": "queued"}}))
+    api.add(
+        "GET",
+        "/render-jobs/job_1",
+        json_response(200, {"job": job("queued")}),
+        json_response(200, {"job": job("canceled", tag="order-1042")}),
+    )
+    with pytest.raises(RenderJobCanceledError) as info:
+        client.render_and_wait("tpl_1", tag="order-1042")
+    assert not isinstance(info.value, RenderJobFailedError)
+    assert str(info.value) == "The render job was canceled. No credits were charged."
+    assert info.value.message == str(info.value)
+    assert info.value.job_id == "job_1"
+    assert info.value.job["tag"] == "order-1042"
+    assert fake_time.sleeps == [1.0]
+
+
+def test_render_waiting_for_a_202_canceled(api: MockAPI, client: Client) -> None:
+    api.add("POST", "/render", json_response(202, {"data": {"jobId": "job_1", "status": "queued"}}))
+    api.add("GET", "/render-jobs/job_1", json_response(200, {"job": job("canceled")}))
+    with pytest.raises(RenderJobCanceledError):
+        client.render("tpl_1", response={"format": "gif"})
+
+
+def test_wait_stops_on_an_unknown_status(api: MockAPI, client: Client, fake_time: FakeTime) -> None:
+    api.add(
+        "GET",
+        "/render-jobs/job_1",
+        json_response(200, {"job": job("running")}),
+        json_response(200, {"job": job("paused")}),
+    )
+    with pytest.raises(SDKError, match="'paused'") as info:
+        client.render_jobs.wait("job_1")
+    assert type(info.value) is SDKError
+    assert "job_1" in str(info.value)
+    assert fake_time.sleeps == [1.0]  # one poll while running, none after
+
+
+def test_wait_refuses_a_success_without_result(api: MockAPI, client: Client, fake_time: FakeTime) -> None:
+    api.add("GET", "/render-jobs/job_1", json_response(200, {"job": job("succeeded", result=None)}))
+    with pytest.raises(SDKError, match="without a result") as info:
+        client.render_jobs.wait("job_1")
+    assert type(info.value) is SDKError
+    assert fake_time.sleeps == []
+
+
+def test_wait_polls_while_queued_or_running(api: MockAPI, client: Client, fake_time: FakeTime) -> None:
+    api.add(
+        "GET",
+        "/render-jobs/job_1",
+        json_response(200, {"job": job("queued")}),
+        json_response(200, {"job": job("running")}),
+        json_response(200, {"job": job("succeeded")}),
+    )
+    assert client.render_jobs.wait("job_1")["status"] == "succeeded"
+    assert fake_time.sleeps == [1.0, 1.5]
+
+
 def test_wait_timeout(api: MockAPI, client: Client, fake_time: FakeTime) -> None:
     api.add("GET", "/render-jobs/job_1", json_response(200, {"job": job("running")}))
     with pytest.raises(WaitTimeoutError) as info:
@@ -192,6 +282,47 @@ def test_wait_timeout(api: MockAPI, client: Client, fake_time: FakeTime) -> None
     assert info.value.last_job is not None and info.value.last_job["status"] == "running"
     assert sum(fake_time.sleeps) == pytest.approx(10)
     assert "still running" in str(info.value)
+
+
+def test_render_jobs_list_and_iter(api: MockAPI, client: Client) -> None:
+    api.add(
+        "GET",
+        "/render-jobs",
+        json_response(200, {"jobs": [job("queued", id="job_2", tag="order-2")], "pagination": {"nextCursor": "job_2", "hasMore": True}}),
+        json_response(200, {"jobs": [job("succeeded")], "pagination": PAGE_END}),
+    )
+    page = client.render_jobs.list(status="queued", limit=1)
+    assert page["jobs"][0]["tag"] == "order-2"
+    assert page["pagination"] == {"nextCursor": "job_2", "hasMore": True}
+    assert dict(api.last.url.params) == {"status": "queued", "limit": "1"}
+    assert [j["id"] for j in client.render_jobs.iter(status="succeeded", limit=1)] == ["job_1"]
+    assert dict(api.last.url.params) == {"status": "succeeded", "limit": "1"}
+
+
+def test_render_jobs_iter_follows_cursors(api: MockAPI, client: Client) -> None:
+    api.add(
+        "GET",
+        "/render-jobs",
+        json_response(200, {"jobs": [job("failed", id="a")], "pagination": {"nextCursor": "a", "hasMore": True}}),
+        json_response(200, {"jobs": [job("canceled", id="b")], "pagination": PAGE_END}),
+    )
+    assert [j["id"] for j in client.render_jobs.iter()] == ["a", "b"]
+    assert [r.url.params.get("cursor") for r in api.requests] == [None, "a"]
+
+
+def test_render_jobs_cancel(api: MockAPI, client: Client) -> None:
+    api.add("POST", "/render-jobs/job_1/cancel", json_response(200, {"job": job("canceled")}))
+    canceled = client.render_jobs.cancel("job_1")
+    assert canceled["status"] == "canceled"
+    assert api.last.method == "POST" and api.last.url.path == "/v1/render-jobs/job_1/cancel"
+
+    conflict = {"error": "CONFLICT", "message": "The render job already started (running)"}
+    api.add("POST", "/render-jobs/job_2/cancel", json_response(409, conflict))
+    with pytest.raises(ConflictError) as info:
+        client.render_jobs.cancel("job_2")
+    assert info.value.code == "CONFLICT"
+    assert info.value.message == "The render job already started (running)"
+    assert api.calls().count("POST /v1/render-jobs/job_2/cancel") == 1  # not retried
 
 
 def test_render_job_get_escapes_id(api: MockAPI, client: Client) -> None:
@@ -205,6 +336,137 @@ def test_empty_id_refused(client: Client) -> None:
         client.designs.get("")
     with pytest.raises(SDKError):
         client.render("")
+
+
+# ---------------------------------------------------------------- render_file
+
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(256))
+
+
+def test_render_file_returns_the_bytes(api: MockAPI, client: Client) -> None:
+    headers = {
+        "Content-Type": "image/png",
+        "Content-Disposition": 'inline; filename="Valentine-card.png"',
+        "X-Render-Id": "rnd_9",
+        "X-Render-Credits": "1",
+        "X-Render-Pages": "2",
+        "X-Render-Ms": "1840",
+        "X-Render-Warnings": '["Unknown key: t\\u00eftle", "Second"]',
+    }
+    api.add("POST", "/render", httpx.Response(200, content=PNG, headers=headers))
+    file = client.render_file(
+        "tpl_1",
+        {"title": "Hi"},
+        response={"type": "url", "format": "png", "includePages": [2], "name": "Valentine card"},
+        lang="tr",
+    )
+    assert isinstance(file, RenderFile)
+    assert file.content == PNG
+    assert file.content_type == "image/png"
+    assert file.file_name == "Valentine-card.png"
+    assert file.render_id == "rnd_9"
+    assert file.credits == 1
+    assert file.pages == [2]
+    assert file.duration_ms == 1840
+    assert file.ai_credits is None
+    assert file.warnings == ["Unknown key: t\u00eftle", "Second"]
+    assert "content=" not in repr(file) and "PNG" not in repr(file)  # a big file stays out of logs
+    assert api.body() == {
+        "templateId": "tpl_1",
+        "modifications": {"title": "Hi"},
+        "response": {"type": "file", "format": "png", "includePages": [2], "name": "Valentine card"},
+        "lang": "tr",
+    }
+    assert api.last.headers["accept"] == "*/*"
+
+
+def test_render_file_pdf_with_ai_and_no_name(api: MockAPI, client: Client) -> None:
+    headers = {
+        "Content-Type": "application/pdf",
+        "X-Render-Id": "rnd_9",
+        "X-Render-Credits": "2",
+        "X-Render-Pages": "1,2",
+        "X-Render-Ms": "2210",
+        "X-Render-AI-Credits": "3",
+    }
+    api.add("POST", "/render", httpx.Response(200, content=b"%PDF-1.7 ...", headers=headers))
+    file = client.render_file("tpl_1", response={"format": "pdf", "pdf": {"title": "Invoice", "dpi": 300}})
+    assert file.content.startswith(b"%PDF")
+    assert file.content_type == "application/pdf"
+    assert file.file_name is None
+    assert (file.credits, file.pages, file.duration_ms, file.ai_credits, file.warnings) == (2, [1, 2], 2210, 3, [])
+    assert api.body()["response"] == {"format": "pdf", "pdf": {"title": "Invoice", "dpi": 300}, "type": "file"}
+
+
+def test_render_file_error_is_the_json_envelope(api: MockAPI, client: Client) -> None:
+    message = 'response.type "file" returns one file, and this render makes 3 images.'
+    api.add("POST", "/render", json_response(400, {"error": "VALIDATION_ERROR", "message": message}))
+    with pytest.raises(BadRequestError) as info:
+        client.render_file("tpl_1")
+    assert info.value.code == "VALIDATION_ERROR"
+    assert info.value.message == message
+    assert len(api.requests) == 1  # a render isn't retried on errors
+
+
+def test_render_file_retries_a_429(api: MockAPI, client: Client, fake_time: FakeTime) -> None:
+    api.add(
+        "POST",
+        "/render",
+        json_response(429, {"error": "RATE_LIMITED", "message": "Slow down"}, {"Retry-After": "2"}),
+        httpx.Response(200, content=PNG, headers={"Content-Type": "image/png", "X-Render-Id": "rnd_9"}),
+    )
+    assert client.render_file("tpl_1").content == PNG
+    assert fake_time.sleeps == [2.0]
+
+
+def test_render_file_refuses_a_json_answer(api: MockAPI, client: Client) -> None:
+    api.add(
+        "POST",
+        "/render",
+        json_response(200, {"data": RESULT}),
+        httpx.Response(200, content=b'{"title": "x"}', headers={"Content-Type": "application/problem+json"}),
+    )
+    with pytest.raises(APIError) as info:
+        client.render_file("tpl_1")
+    assert info.value.code == "INVALID_RESPONSE"
+    assert info.value.body == {"data": RESULT}
+    with pytest.raises(APIError, match="without the file"):
+        client.render_file("tpl_1")
+
+
+def test_render_file_without_headers(api: MockAPI, client: Client) -> None:
+    api.add("POST", "/render", httpx.Response(200, content=PNG, headers={"X-Render-Warnings": "not json"}))
+    file = client.render_file("tpl_1")
+    assert file.content == PNG
+    assert file.content_type == "application/octet-stream"
+    assert (file.file_name, file.render_id, file.credits, file.pages, file.duration_ms) == (None, "", 0, [], 0)
+    assert file.ai_credits is None
+    assert file.warnings == ["not json"]
+
+
+def test_render_refuses_the_file_type(api: MockAPI, client: Client) -> None:
+    with pytest.raises(SDKError, match="render_file") as info:
+        client.render("tpl_1", response={"type": "file", "format": "png"})
+    assert not isinstance(info.value, APIError)
+    assert api.requests == []  # nothing sent, nothing charged
+
+
+@pytest.mark.parametrize(
+    "header, expected",
+    [
+        ('inline; filename="invoice-1042.pdf"', "invoice-1042.pdf"),
+        ("inline; filename=invoice-1042.pdf", "invoice-1042.pdf"),
+        ('attachment; filename="a \\"b\\".png"', 'a "b".png'),
+        ("attachment; filename*=UTF-8''caf%C3%A9.png", "caf\u00e9.png"),
+        ('inline; filename="x.png"; filename*=UTF-8\'\'y.png', "y.png"),
+        ('inline; filename="../../etc/passwd"', "passwd"),
+        ("inline", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_content_disposition_filename(header: Any, expected: Any) -> None:
+    assert content_disposition_filename(header) == expected
 
 
 def test_file_urls() -> None:

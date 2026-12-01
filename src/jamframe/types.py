@@ -7,8 +7,12 @@ checkers and editors. Keys keep the API's camelCase spelling.
 
 Fields that the API may omit are declared on a ``total=False`` class;
 fields that are always present (possibly ``None``) are required.
+
+One class here is not JSON: :class:`RenderFile`, what
+:meth:`Client.render_file` returns (the file's bytes and its headers).
 """
 
+import dataclasses
 from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
 
 # ---------------------------------------------------------------- enums
@@ -62,16 +66,18 @@ a body over 5 MB, ``UNSUPPORTED_MEDIA_TYPE`` (415) a charset or encoding the
 API can't read; the ``AI_*`` codes come from the AI calls and AI layers.
 """
 
-OutputFormat = Literal["png", "jpeg", "jpg", "webp", "pdf", "mp4"]
-"""``response.format`` values. ``jpg`` is an alias of ``jpeg``."""
+OutputFormat = Literal["png", "jpeg", "jpg", "webp", "pdf", "mp4", "webm", "gif"]
+"""``response.format`` values. ``jpg`` is an alias of ``jpeg``. ``mp4``, ``webm`` and ``gif`` are videos."""
 
-ResultFormat = Literal["png", "jpeg", "webp", "pdf", "mp4"]
+ResultFormat = Literal["png", "jpeg", "webp", "pdf", "mp4", "webm", "gif"]
 """The format a render reports (``jpg`` requests report ``jpeg``)."""
 
 DesignSource = Literal["workspace", "library"]
 Orientation = Literal["landscape", "portrait", "square"]
 ParameterType = Literal["text", "image", "qr", "shape", "video", "audio", "subtitles", "variable"]
-RenderJobStatus = Literal["queued", "running", "succeeded", "failed"]
+RenderJobStatus = Literal["queued", "running", "succeeded", "failed", "canceled"]
+"""``succeeded``, ``failed`` and ``canceled`` are final. ``canceled``: canceled before it
+started (:meth:`RenderJobs.cancel`); nothing was rendered or charged."""
 RenderSource = Literal["api", "editor", "signed-url", "dynamic-url", "form", "workflow", "shopify", "webflow"]
 SocialPlatform = Literal[
     "instagram", "facebook", "linkedin", "linkedin_page", "x", "tiktok", "youtube", "pinterest", "bluesky", "buffer"
@@ -96,6 +102,30 @@ CmykProfile = Literal[
 ]
 """A printing condition for ``response["cmyk"]``. Ask your print shop which one to use."""
 CompressPreset = Literal["ebook", "screen", "printer", "prepress"]
+TransitionType = Literal[
+    "none",
+    "fade",
+    "fadeBlack",
+    "fadeWhite",
+    "blur",
+    "slideLeft",
+    "slideRight",
+    "slideUp",
+    "slideDown",
+    "whip",
+    "stack",
+    "wipe",
+    "wipeLeft",
+    "wipeUp",
+    "diagonal",
+    "split",
+    "circle",
+    "zoom",
+    "zoomOut",
+    "spin",
+    "flip",
+]
+"""A transition between a video's pages for ``response["transition"]``; ``none`` is a hard cut."""
 WorkflowRunStatus = Literal["queued", "running", "succeeded", "partial", "failed", "canceled"]
 """``succeeded``, ``partial``, ``failed`` and ``canceled`` are final."""
 SocialMetricName = Literal["impressions", "reach", "likes", "comments", "shares", "saves", "clicks", "engagement"]
@@ -266,15 +296,30 @@ class DesignGenerateCallback(TypedDict):
 # ---------------------------------------------------------------- render
 
 
-class SubtitleCue(TypedDict):
+class SubtitleCueWord(TypedDict):
+    """When one word of a cue's text is spoken, in seconds on the video's timeline."""
+
+    start: float
+    end: float
+
+
+class _SubtitleCueRequired(TypedDict):
     start: float
     end: float
     text: str
 
 
+class SubtitleCue(_SubtitleCueRequired, total=False):
+    """One subtitle. ``words``: one ``{ start, end }`` per word of ``text``, in order
+    (transcribed cues have them). Without them the cue's time is shared out by word length."""
+
+    words: List[SubtitleCueWord]
+
+
 ModificationValue = Union[str, int, float, bool, None, List[SubtitleCue]]
 Modifications = Dict[str, ModificationValue]
-"""Keys: ``title``, ``page2@title``, ``title.color``, ``page2@title.color``, ``audio``, ``subtitles`` …"""
+"""Keys: ``title``, ``page2@title``, ``title.color``, ``page2@title.color``, ``audio``, ``subtitles`` …
+(``"subtitles": "auto"`` makes a video's subtitles from its own sound.)"""
 
 
 class CmykOptions(TypedDict, total=False):
@@ -286,24 +331,79 @@ class CompressOptions(TypedDict, total=False):
     dpi: int
 
 
-class RenderOptions(TypedDict, total=False):
+class PdfOptions(TypedDict, total=False):
+    """``response["pdf"]``, PDF only: the document information PDF readers show, and the paper size.
+
+    ``keywords`` are written as one list. ``dpi``: how many of the design's
+    pixels make one inch (48 to 960, default 96), so a 2480×3508 design at
+    ``300`` prints as A4.
+    """
+
+    title: str
+    author: str
+    subject: str
+    keywords: List[str]
+    dpi: int
+
+
+class _TransitionOptionsRequired(TypedDict):
+    type: TransitionType
+
+
+class TransitionOptions(_TransitionOptionsRequired, total=False):
+    """A transition with its length: ``duration`` seconds the two pages overlap (0.1 to 2, default 0.5)."""
+
+    duration: float
+
+
+# ``from`` is a Python keyword, so it is declared with the functional syntax.
+_RenderOptionsKeywords = TypedDict("_RenderOptionsKeywords", {"from": float}, total=False)
+
+
+class _RenderOptionsShared(_RenderOptionsKeywords, total=False):
+    """The fields of :class:`RenderOptions` that :class:`RenderFileOptions` has too."""
+
+    format: OutputFormat
+    scale: int
+    quality: int
+    includePages: List[int]
+    size: str
+    subtitles: Literal["srt", "vtt"]
+    frameRate: int
+    length: float
+    to: float
+    splitPages: bool
+    transition: Union[TransitionType, TransitionOptions]
+    name: str
+    pdf: PdfOptions
+    cmyk: Union[bool, CmykOptions]
+    compress: Union[bool, CompressOptions]
+
+
+class RenderOptions(_RenderOptionsShared, total=False):
     """``response`` of a render request. Every field is optional.
+
+    ``type``: ``url`` (default) or ``base64``; for ``file`` use
+    :meth:`Client.render_file`. ``name``: a name for the files. ``quality``
+    is for ``jpeg``, ``webp`` and videos.
+
+    Videos only: ``frameRate`` (1 to 30), ``length`` (seconds: the pages are
+    stretched or shortened to fit), ``from`` and ``to`` (render only that part),
+    ``splitPages`` (one video per page) and ``transition`` (one transition
+    between every page, or ``none``).
 
     ``cmyk`` and ``compress`` are **experimental** and PDF only: CMYK colours
     for print (``True`` uses ``fogra39``) and a smaller file (``True`` uses the
     ``ebook`` preset). Their options and output may still change.
     """
 
-    type: Literal["url", "base64"]
-    format: OutputFormat
-    scale: int
-    quality: int
-    includePages: List[int]
-    size: str
+    type: Literal["url", "base64", "file"]
     sizes: List[str]
-    subtitles: Literal["srt", "vtt"]
-    cmyk: Union[bool, CmykOptions]
-    compress: Union[bool, CompressOptions]
+
+
+class RenderFileOptions(_RenderOptionsShared, total=False):
+    """``response`` of :meth:`Client.render_file`: :class:`RenderOptions` without
+    ``type`` (always ``file``) and ``sizes`` (one file only)."""
 
 
 class RenderAiOptions(TypedDict, total=False):
@@ -320,9 +420,11 @@ _RenderRequestOptional = TypedDict(
         "response": RenderOptions,
         "async": bool,
         "webhookUrl": str,
+        "tag": str,
         "expiresIn": int,
         "translate": bool,
         "lang": str,
+        "translateNote": str,
         "ai": RenderAiOptions,
     },
     total=False,
@@ -334,6 +436,7 @@ class RenderRequest(_RenderRequestOptional):
 
     ``templateId`` is a workspace template's id, a template-library
     template's id, or a library template's slug (``tool-quote-card-paper``).
+    ``tag`` (render jobs only) comes back as the job's ``tag``.
     """
 
     templateId: str
@@ -371,13 +474,17 @@ class RenderResult(_RenderResultRequired, total=False):
     ``expiresAt`` (when the links stop working). ``permanentUrls``: on paid
     plans that keep files longer than 8 days, one link per file (in the order
     of ``urls``) that works for as long as the file is kept. ``aiCredits``: AI
-    credits for AI layers or ``translate`` (0 when cached).
+    credits for AI layers, ``translate`` or automatic subtitles (0 when cached).
+    ``durations``: each video's length with ``splitPages``. ``name``: the
+    files' cleaned name (with ``response.name``), without the extension.
     """
 
     urls: List[str]
     expiresAt: str
     permanentUrls: List[str]
     duration: float
+    durations: List[float]
+    name: str
     subtitles: str
     aiCredits: int
 
@@ -387,6 +494,27 @@ class RenderResponse(TypedDict):
 
     data: RenderResult
     warnings: List[str]
+
+
+@dataclasses.dataclass
+class RenderFile:
+    """What :meth:`Client.render_file` returns: the file itself, and the render's
+    facts from the answer's ``X-Render-*`` headers.
+
+    ``file_name`` comes from ``Content-Disposition`` (``response.name`` or the
+    render id, with the extension), ``None`` if the answer has none.
+    ``ai_credits`` is set only when the render used AI.
+    """
+
+    content: bytes = dataclasses.field(repr=False)
+    content_type: str
+    file_name: Optional[str]
+    render_id: str
+    credits: int
+    pages: List[int]
+    duration_ms: int
+    ai_credits: Optional[int] = None
+    warnings: List[str] = dataclasses.field(default_factory=list)
 
 
 class RenderJobAccepted(TypedDict):
@@ -402,6 +530,7 @@ class _RenderJobRequired(TypedDict):
     progress: float
     format: ResultFormat
     templateId: Optional[str]
+    tag: Optional[str]
     createdAt: str
     startedAt: Optional[str]
     finishedAt: Optional[str]
@@ -410,15 +539,23 @@ class _RenderJobRequired(TypedDict):
 
 
 class RenderJob(_RenderJobRequired, total=False):
-    """A render job: an MP4 render or an ``async`` render. Also the ``data`` of ``render.*`` events."""
+    """A render job: a video render or an ``async`` render. Also the ``data`` of ``render.*`` events.
+
+    ``tag``: the ``tag`` sent with the render request, or ``None``.
+    """
 
     warnings: List[str]
+
+
+class RenderJobPage(TypedDict):
+    jobs: List[RenderJob]
+    pagination: Pagination
 
 
 class RenderJobCallback(TypedDict):
     """The body POSTed to a render request's ``webhookUrl`` (unsigned)."""
 
-    event: Literal["render.completed", "render.failed"]
+    event: Literal["render.completed", "render.failed", "render.canceled"]
     job: RenderJob
 
 
@@ -636,7 +773,7 @@ class SocialPostOptions(TypedDict, total=False):
 
 
 class SocialPostRenderOptions(TypedDict, total=False):
-    format: OutputFormat
+    format: Literal["png", "jpeg", "jpg", "webp", "pdf", "mp4"]
     scale: int
     quality: int
     includePages: List[int]
@@ -1028,7 +1165,7 @@ class WorkflowAction(_WorkflowActionRequired, total=False):
     """The render: ``mapping`` is template parameter → value with ``{{Column}}`` placeholders."""
 
     mapping: Dict[str, str]
-    format: ResultFormat
+    format: Literal["png", "jpeg", "webp", "pdf", "mp4"]
     scale: int
     quality: int
     includePages: List[int]
@@ -1278,13 +1415,17 @@ __all__ = [
     "OutputFormat",
     "Pagination",
     "ParameterType",
+    "PdfOptions",
     "PinterestPostOptions",
     "PlatformSummary",
     "RenderAiOptions",
+    "RenderFile",
+    "RenderFileOptions",
     "RenderItem",
     "RenderJob",
     "RenderJobAccepted",
     "RenderJobCallback",
+    "RenderJobPage",
     "RenderJobStatus",
     "RenderOptions",
     "RenderOutputFile",
@@ -1327,11 +1468,14 @@ __all__ = [
     "SocialTargetIssues",
     "SocialTargetStatus",
     "SubtitleCue",
+    "SubtitleCueWord",
     "TemplateParameter",
     "TemplateSize",
     "TikTokPostOptions",
     "TranscriptWord",
     "Transcription",
+    "TransitionOptions",
+    "TransitionType",
     "WebhookDelivery",
     "WebhookEvent",
     "WebhookEventType",

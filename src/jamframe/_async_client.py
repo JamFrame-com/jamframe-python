@@ -44,9 +44,12 @@ from ._base import (
     media_source,
     next_poll_interval,
     page_cursor,
+    parse_render_file,
     parse_success,
     path_segment,
+    refuse_file_type,
     render_body,
+    render_job_done,
     retry_delay,
     run_body,
     signed_url_body,
@@ -55,7 +58,7 @@ from ._base import (
     workflow_body,
 )
 from ._client import Day, Many
-from .errors import APIConnectionError, APITimeoutError, DesignJobFailedError, RenderJobFailedError, WaitTimeoutError
+from .errors import APIConnectionError, APITimeoutError, DesignJobFailedError, WaitTimeoutError
 from .types import (
     AiStatus,
     AuthResult,
@@ -69,9 +72,12 @@ from .types import (
     DesignSource,
     Modifications,
     RenderAiOptions,
+    RenderFile,
+    RenderFileOptions,
     RenderItem,
     RenderJob,
     RenderJobAccepted,
+    RenderJobPage,
     RenderOptions,
     RenderPage,
     RenderResponse,
@@ -174,9 +180,31 @@ class AsyncClient(BaseClient):
         upload: Optional[Upload] = None,
         form: Optional[Mapping[str, Any]] = None,
     ) -> Result:
+        """Send the request (with retries) and parse its JSON answer."""
+        return parse_success(
+            await self._send(
+                method, path, params=params, json_body=json_body, idempotent=idempotent, upload=upload, form=form
+            )
+        )
+
+    async def _send(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Optional[Params] = None,
+        json_body: Any = None,
+        idempotent: Optional[bool] = None,
+        upload: Optional[Upload] = None,
+        form: Optional[Mapping[str, Any]] = None,
+        accept: str = "application/json",
+    ) -> httpx.Response:
+        """Send the request and return the 2xx answer as it came. Errors are raised as
+        :class:`APIError` subclasses; 429s, and for idempotent calls 5xx answers,
+        connection errors and timeouts, are retried."""
         if idempotent is None:
             idempotent = method in ("GET", "HEAD", "DELETE")
-        args = self._request_args(method, path, params, json_body, upload, form)
+        args = self._request_args(method, path, params, json_body, upload, form, accept)
         attempt = 0
         while True:
             try:
@@ -194,7 +222,7 @@ class AsyncClient(BaseClient):
                     continue
                 raise APIConnectionError(f"{method} {path} failed: {exc}") from exc
             if response.status_code < 400:
-                return parse_success(response)
+                return response
             error = api_error_from_response(response)
             delay = retry_delay(
                 error, attempt, idempotent=idempotent, max_retries=self.max_retries, rand=self._random
@@ -216,9 +244,11 @@ class AsyncClient(BaseClient):
         modifications: Optional[Modifications] = None,
         *,
         response: Optional[RenderOptions] = None,
+        tag: Optional[str] = None,
         expires_in: Optional[int] = None,
         translate: Optional[bool] = None,
         lang: Optional[str] = None,
+        translate_note: Optional[str] = None,
         ai: Optional[RenderAiOptions] = None,
         wait_timeout: float = DEFAULT_WAIT_TIMEOUT,
         poll_interval: float = 1.0,
@@ -226,17 +256,30 @@ class AsyncClient(BaseClient):
         """Render a template and return ``{ data, warnings }``.
 
         ``template_id`` is a template's id or a library template's slug.
-        Images and PDFs answer at once. An MP4 the API is still rendering
-        after 90 s (a ``202``) is waited for here, up to ``wait_timeout``.
-        Spends credits: 1 per image or PDF page, 1 per second of video.
+        Images and PDFs answer at once. A video (``mp4``, ``webm``, ``gif``)
+        the API is still rendering after 90 s (a ``202``) is waited for here,
+        up to ``wait_timeout``. Spends credits: 1 per image or PDF page, 1 per
+        second of video.
 
-        ``expires_in``: seconds the file links work (300 to 604800).
-        ``translate`` with ``lang`` (``"es"``, ``"pt-BR"``…) translates every
-        text layer with AI. ``ai={"onError": "fallback"}`` renders AI layers'
-        saved text and images instead of failing.
+        ``tag``: your own text for a video's render job (a still render is a
+        ``400``). ``expires_in``: seconds the file links work (300 to 604800).
+        ``lang`` (``"es"``, ``"tr"``, ``"pt-BR"``…) is the design's language;
+        with ``translate`` every text layer is translated into it with AI
+        (``translate_note`` says what the design is about).
+        ``ai={"onError": "fallback"}`` renders AI layers' saved text and images
+        instead of failing. For ``response.type: "file"`` use :meth:`render_file`.
         """
+        refuse_file_type(response)
         body = render_body(
-            template_id, modifications, response, expires_in=expires_in, translate=translate, lang=lang, ai=ai
+            template_id,
+            modifications,
+            response,
+            tag=tag,
+            expires_in=expires_in,
+            translate=translate,
+            lang=lang,
+            translate_note=translate_note,
+            ai=ai,
         )
         result = await self._request("POST", "/render", json_body=body, idempotent=False)
         if result.status_code == 202:
@@ -246,6 +289,38 @@ class AsyncClient(BaseClient):
         payload = cast(Dict[str, Any], result.data)
         return {"data": payload["data"], "warnings": list(payload.get("warnings") or [])}
 
+    async def render_file(
+        self,
+        template_id: str,
+        modifications: Optional[Modifications] = None,
+        *,
+        response: Optional[RenderFileOptions] = None,
+        translate: Optional[bool] = None,
+        lang: Optional[str] = None,
+        translate_note: Optional[str] = None,
+        ai: Optional[RenderAiOptions] = None,
+    ) -> RenderFile:
+        """Render one file and return its bytes (``response.type: "file"``): a :class:`RenderFile`.
+
+        For an image of one page (pick it with ``includePages``) or a PDF.
+        Nothing is stored. Videos, ``sizes`` and an image render that would make
+        several files are a ``400``. ``response`` is as in :meth:`render`
+        without ``type`` (always ``"file"``) and ``sizes``; ``name`` names the
+        file. The other options are as in :meth:`render`. Credits as in
+        :meth:`render`. A 429 is retried; 5xx answers and network errors are not.
+        """
+        body = render_body(
+            template_id,
+            modifications,
+            cast(RenderOptions, {**(response or {}), "type": "file"}),
+            translate=translate,
+            lang=lang,
+            translate_note=translate_note,
+            ai=ai,
+        )
+        answer = await self._send("POST", "/render", json_body=body, idempotent=False, accept="*/*")
+        return parse_render_file(answer)
+
     async def render_async(
         self,
         template_id: str,
@@ -253,15 +328,19 @@ class AsyncClient(BaseClient):
         *,
         response: Optional[RenderOptions] = None,
         webhook_url: Optional[str] = None,
+        tag: Optional[str] = None,
         expires_in: Optional[int] = None,
         translate: Optional[bool] = None,
         lang: Optional[str] = None,
+        translate_note: Optional[str] = None,
         ai: Optional[RenderAiOptions] = None,
     ) -> RenderJobAccepted:
         """Queue a render job and return ``{ jobId, status }`` at once (``"async": true``).
 
         ``webhook_url`` receives ``{ event, job }`` when the job ends (unsigned:
-        confirm with :meth:`AsyncRenderJobs.get`). The other options are as in :meth:`render`.
+        confirm with :meth:`AsyncRenderJobs.get`). ``tag`` (up to 1,024
+        characters, such as your order id) comes back as the job's ``tag``. The
+        other options are as in :meth:`render`.
         """
         body = render_body(
             template_id,
@@ -269,9 +348,11 @@ class AsyncClient(BaseClient):
             response,
             run_async=True,
             webhook_url=webhook_url,
+            tag=tag,
             expires_in=expires_in,
             translate=translate,
             lang=lang,
+            translate_note=translate_note,
             ai=ai,
         )
         result = await self._request("POST", "/render", json_body=body, idempotent=False)
@@ -284,26 +365,31 @@ class AsyncClient(BaseClient):
         *,
         response: Optional[RenderOptions] = None,
         webhook_url: Optional[str] = None,
+        tag: Optional[str] = None,
         expires_in: Optional[int] = None,
         translate: Optional[bool] = None,
         lang: Optional[str] = None,
+        translate_note: Optional[str] = None,
         ai: Optional[RenderAiOptions] = None,
         timeout: float = DEFAULT_WAIT_TIMEOUT,
         poll_interval: float = 1.0,
     ) -> RenderJob:
         """Queue a render job and poll it until it succeeds; returns the job (files in ``result``).
 
-        Raises :class:`RenderJobFailedError` if it fails (no credits are
-        charged) and :class:`WaitTimeoutError` after ``timeout`` seconds.
+        Raises :class:`RenderJobFailedError` if it fails and
+        :class:`RenderJobCanceledError` if it is canceled (no credits are
+        charged for either), and :class:`WaitTimeoutError` after ``timeout`` seconds.
         """
         accepted = await self.render_async(
             template_id,
             modifications,
             response=response,
             webhook_url=webhook_url,
+            tag=tag,
             expires_in=expires_in,
             translate=translate,
             lang=lang,
+            translate_note=translate_note,
             ai=ai,
         )
         return await self.render_jobs.wait(accepted["jobId"], timeout=timeout, poll_interval=poll_interval)
@@ -341,27 +427,53 @@ class _AsyncResource:
 
 
 class AsyncRenderJobs(_AsyncResource):
-    """MP4 renders and ``async`` renders (``GET /render-jobs/{id}``)."""
+    """Video renders and ``async`` renders (``/render-jobs``)."""
 
     async def get(self, job_id: str) -> RenderJob:
         result = await self._client._request("GET", f"/render-jobs/{path_segment(job_id)}")
         return cast(RenderJob, unwrap(result, "job"))
 
+    async def list(
+        self, *, status: Optional[str] = None, cursor: Optional[str] = None, limit: Optional[int] = None
+    ) -> RenderJobPage:
+        """One page, newest first: ``{ jobs, pagination }``.
+
+        ``status``: ``queued``, ``running``, ``succeeded``, ``failed`` or ``canceled``.
+        """
+        params = {"status": status, "cursor": cursor, "limit": limit}
+        return cast(RenderJobPage, (await self._client._request("GET", "/render-jobs", params=params)).data)
+
+    async def iter(self, *, status: Optional[str] = None, limit: Optional[int] = None) -> AsyncIterator[RenderJob]:
+        cursor: Optional[str] = None
+        while True:
+            page = await self.list(status=status, cursor=cursor, limit=limit)
+            for item in page["jobs"]:
+                yield item
+            cursor = page_cursor(page)
+            if cursor is None:
+                return
+
+    async def cancel(self, job_id: str) -> RenderJob:
+        """Cancel a job that is still ``queued``: it becomes ``canceled`` and costs nothing.
+        A job that already started or ended raises :class:`ConflictError`."""
+        result = await self._client._request(
+            "POST", f"/render-jobs/{path_segment(job_id)}/cancel", idempotent=False
+        )
+        return cast(RenderJob, unwrap(result, "job"))
+
     async def wait(
         self, job_id: str, *, timeout: float = DEFAULT_WAIT_TIMEOUT, poll_interval: float = 1.0
     ) -> RenderJob:
-        """Poll until the job succeeds (returned) or fails (:class:`RenderJobFailedError`).
+        """Poll while the job is ``queued`` or ``running``; return it once it succeeds.
 
+        Raises :class:`RenderJobFailedError` if it fails, :class:`RenderJobCanceledError`
+        if it is canceled, and :class:`SDKError` on a status this SDK doesn't know.
         Polls start ``poll_interval`` apart and grow 1.5x up to 5 s. After
         ``timeout`` seconds raises :class:`WaitTimeoutError`; the job keeps running.
         """
-
-        def done(job: Mapping[str, Any]) -> bool:
-            if job["status"] == "failed":
-                raise RenderJobFailedError(cast(RenderJob, job))
-            return bool(job["status"] == "succeeded")
-
-        job = await self._client._poll(job_id, "Render job", lambda: self.get(job_id), done, timeout, poll_interval)
+        job = await self._client._poll(
+            job_id, "Render job", lambda: self.get(job_id), render_job_done, timeout, poll_interval
+        )
         return cast(RenderJob, job)
 
 

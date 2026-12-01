@@ -5,21 +5,32 @@ from __future__ import annotations
 
 import datetime
 import email.utils
+import json
 import os
 import random
+import re
 import time
-from typing import IO, Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
-from urllib.parse import quote
+from typing import IO, Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union, cast
+from urllib.parse import quote, unquote
 
 import httpx
 
 from . import _brand
 from ._version import __version__
-from .errors import APIError, RateLimitError, SDKError, error_class_for
+from .errors import (
+    APIError,
+    RateLimitError,
+    RenderJobCanceledError,
+    RenderJobFailedError,
+    SDKError,
+    error_class_for,
+)
 from .types import (
     BrandValues,
     Modifications,
     RenderAiOptions,
+    RenderFile,
+    RenderJob,
     RenderOptions,
     SignedUrlOptions,
     SocialPostInput,
@@ -37,6 +48,8 @@ MAX_POLL_INTERVAL = 5.0
 DEFAULT_WAIT_TIMEOUT = 600.0
 # A workflow run has ended in one of these.
 FINAL_RUN_STATUSES = frozenset({"succeeded", "partial", "failed", "canceled"})
+# A render job is still going in one of these; any other status ends a wait.
+PENDING_JOB_STATUSES = frozenset({"queued", "running"})
 
 Params = Mapping[str, Union[str, int, float, bool, None]]
 
@@ -178,6 +191,98 @@ def parse_success(response: httpx.Response) -> Result:
     return Result(response.status_code, data, response.headers)
 
 
+def _int_header(headers: httpx.Headers, name: str) -> Optional[int]:
+    try:
+        return int(headers[name].strip())
+    except (KeyError, ValueError):
+        return None
+
+
+def content_disposition_filename(value: Optional[str]) -> Optional[str]:
+    """The file name of a ``Content-Disposition`` header (``filename*=`` or ``filename=``),
+    without any folder part; ``None`` when it has none."""
+    if not value:
+        return None
+    name: Optional[str] = None
+    extended = re.search(r"filename\*\s*=\s*([^']*)'[^']*'([^;\s]+)", value, re.IGNORECASE)
+    if extended:
+        try:
+            name = unquote(extended.group(2), encoding=extended.group(1) or "utf-8", errors="replace")
+        except LookupError:  # an unknown charset
+            name = unquote(extended.group(2))
+    else:
+        plain = re.search(r'filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;\s]+))', value, re.IGNORECASE)
+        if plain:
+            quoted = plain.group(1)
+            name = re.sub(r"\\(.)", r"\1", quoted) if quoted is not None else plain.group(2)
+    if name is None:
+        return None
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]
+    return name or None
+
+
+def parse_render_file(response: httpx.Response) -> RenderFile:
+    """A ``response.type: "file"`` answer: the body is the file, the ``X-Render-*`` headers its facts."""
+    headers = response.headers
+    content_type = headers.get("content-type", "").strip() or "application/octet-stream"
+    media_type = content_type.split(";")[0].strip().lower()
+    if response.status_code != 200 or media_type in ("application/json", "application/problem+json"):
+        body: Any
+        try:
+            body = response.json()
+        except ValueError:
+            body = response.text[:1000] if response.content else None
+        raise APIError(
+            response.status_code,
+            "INVALID_RESPONSE",
+            "The API answered without the file (expected the file itself as the body).",
+            headers=dict(headers.items()),
+            body=body,
+        )
+    pages = [int(p) for p in headers.get("x-render-pages", "").split(",") if p.strip().isdigit()]
+    warnings: List[str] = []
+    raw_warnings = headers.get("x-render-warnings")
+    if raw_warnings:
+        try:
+            parsed = json.loads(raw_warnings)
+        except ValueError:
+            parsed = [raw_warnings]
+        warnings = [str(w) for w in parsed] if isinstance(parsed, list) else [raw_warnings]
+    return RenderFile(
+        content=response.content,
+        content_type=content_type,
+        file_name=content_disposition_filename(headers.get("content-disposition")),
+        render_id=headers.get("x-render-id", ""),
+        credits=_int_header(headers, "x-render-credits") or 0,
+        pages=pages,
+        duration_ms=_int_header(headers, "x-render-ms") or 0,
+        ai_credits=_int_header(headers, "x-render-ai-credits"),
+        warnings=warnings,
+    )
+
+
+def render_job_done(job: Mapping[str, Any]) -> bool:
+    """For a render job wait: ``False`` while ``queued`` or ``running``, ``True`` once
+    ``succeeded`` (with its ``result``). Any other status ends the wait with an error: ``failed``
+    (:class:`RenderJobFailedError`), ``canceled`` (:class:`RenderJobCanceledError`),
+    or one this SDK doesn't know (:class:`SDKError`), so a new status can't hang it."""
+    status = job.get("status")
+    if status in PENDING_JOB_STATUSES:
+        return False
+    if status == "succeeded":
+        if not job.get("result"):
+            raise SDKError(f"Render job {job.get('id', '')} succeeded without a result.")
+        return True
+    if status == "failed":
+        raise RenderJobFailedError(cast(RenderJob, job))
+    if status == "canceled":
+        raise RenderJobCanceledError(cast(RenderJob, job))
+    raise SDKError(
+        f"Render job {job.get('id', '')} has the status {status!r}, which this version of the SDK "
+        "doesn't know. Check it with render_jobs.get(), or update the jamframe package."
+    )
+
+
 class BaseClient:
     """Configuration shared by :class:`Client` and :class:`AsyncClient`."""
 
@@ -208,10 +313,10 @@ class BaseClient:
     def __repr__(self) -> str:
         return f"{type(self).__name__}(base_url={self.base_url!r})"
 
-    def _headers(self) -> Dict[str, str]:
+    def _headers(self, accept: str = "application/json") -> Dict[str, str]:
         return {
             "Authorization": f"Bearer {self.api_key}",
-            "Accept": "application/json",
+            "Accept": accept,
             "User-Agent": self.user_agent,
         }
 
@@ -223,11 +328,12 @@ class BaseClient:
         json_body: Any,
         upload: Optional[Upload] = None,
         form: Optional[Mapping[str, Any]] = None,
+        accept: str = "application/json",
     ) -> Dict[str, Any]:
         args: Dict[str, Any] = {
             "method": method,
             "url": self.base_url + path,
-            "headers": self._headers(),
+            "headers": self._headers(accept),
             "timeout": self.timeout,
         }
         query = clean_params(params)
@@ -252,9 +358,11 @@ def render_body(
     *,
     run_async: bool = False,
     webhook_url: Optional[str] = None,
+    tag: Optional[str] = None,
     expires_in: Optional[int] = None,
     translate: Optional[bool] = None,
     lang: Optional[str] = None,
+    translate_note: Optional[str] = None,
     ai: Optional[RenderAiOptions] = None,
 ) -> Dict[str, Any]:
     if not isinstance(template_id, str) or not template_id:
@@ -268,15 +376,26 @@ def render_body(
         body["async"] = True
     if webhook_url:
         body["webhookUrl"] = webhook_url
+    if tag is not None:
+        body["tag"] = tag
     if expires_in is not None:
         body["expiresIn"] = expires_in
     if translate is not None:
         body["translate"] = translate
     if lang:
         body["lang"] = lang
+    if translate_note is not None:
+        body["translateNote"] = translate_note
     if ai:
         body["ai"] = dict(ai)
     return body
+
+
+def refuse_file_type(response: Optional[RenderOptions]) -> None:
+    """``render()`` reads JSON: with ``response.type: "file"`` the answer would be the
+    file, after the credits were spent. Refuse it before sending."""
+    if response and response.get("type") == "file":
+        raise SDKError('response.type "file" answers with the file itself: use render_file() instead')
 
 
 def design_generate_body(

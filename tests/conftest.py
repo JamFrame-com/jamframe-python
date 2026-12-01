@@ -136,6 +136,7 @@ def job(status: str, **extra: Any) -> Dict[str, Any]:
         "progress": 1 if status == "succeeded" else 0.4,
         "format": "mp4",
         "templateId": "tpl_1",
+        "tag": None,
         "createdAt": "2026-11-09T12:36:24.161Z",
         "startedAt": "2026-11-09T12:36:24.165Z",
         "finishedAt": None,

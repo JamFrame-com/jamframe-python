@@ -105,6 +105,8 @@ FIELDS = [
     ("RenderOptions", T.RenderOptions),
     ("RenderOptions.cmyk", T.CmykOptions),
     ("RenderOptions.compress", T.CompressOptions),
+    ("RenderOptions.pdf", T.PdfOptions),
+    ("RenderOptions.transition", T.TransitionOptions),
     ("SignedUrlRequest", T.SignedUrlRequest),
     ("SignedUrlRequest.response", T.SignedUrlOptions),
     ("SocialPostInput", T.SocialPostInput),
@@ -177,6 +179,7 @@ FIELDS = [
     ("Transcription", T.Transcription),
     ("Transcription.words", T.TranscriptWord),
     ("SubtitleCue", T.SubtitleCue),
+    ("SubtitleCue.words", T.SubtitleCueWord),
     ("WebhookSubscription", T.WebhookSubscription),
     ("WebhookEvent", T.WebhookEvent),
     ("Workflow", T.Workflow),
@@ -210,14 +213,20 @@ ENUMS = [
     ("WebhookEventType", T.WebhookEventType),
     ("WebhookSubscription.status", field(T.WebhookSubscription, "status")),
     ("RenderOptions.format", T.OutputFormat),
+    ("RenderOptions.type", field(T.RenderOptions, "type")),
+    ("RenderOptions.transition", T.TransitionType),
+    ("RenderOptions.transition.type", field(T.TransitionOptions, "type")),
     ("RenderResult.format", T.ResultFormat),
+    ("RenderResult.type", field(T.RenderResult, "type")),
     ("RenderOptions.cmyk.profile", T.CmykProfile),
     ("RenderOptions.compress.preset", T.CompressPreset),
     ("RenderJob.status", T.RenderJobStatus),
+    ("RenderJobCallback.event", field(T.RenderJobCallback, "event")),
     ("RenderItem.source", T.RenderSource),
     ("TemplateParameter.type", T.ParameterType),
     ("DesignGenerateJob.status", field(T.DesignGenerateJob, "status")),
     ("SocialPost.status", T.SocialPostStatus),
+    ("SocialPostInput.response.format", field(T.SocialPostRenderOptions, "format")),
     ("SocialPostTarget.status", T.SocialTargetStatus),
     ("SocialPostInput.options.buffer.mode", field(T.BufferPostOptions, "mode")),
     ("SocialPostInput.options.tiktok.privacyLevel", field(T.TikTokPostOptions, "privacyLevel")),
@@ -230,12 +239,19 @@ ENUMS = [
     ("WorkflowRun.trigger", field(T.WorkflowRun, "trigger")),
     ("WorkflowRunRow.status", field(T.WorkflowRunRow, "status")),
     ("WorkflowDefinition.trigger.kind", field(T.WorkflowTrigger, "kind")),
+    ("WorkflowDefinition.action.format", field(T.WorkflowAction, "format")),
 ]
 
 
 @pytest.mark.parametrize("pointer,alias", ENUMS, ids=[p for p, _ in ENUMS])
 def test_enums_match_the_spec(pointer: str, alias: Any) -> None:
     assert literals(alias) == spec_enum(pointer)
+
+
+def test_render_jobs_status_filter_matches_the_job_statuses() -> None:
+    params = SPEC["paths"]["/render-jobs"]["get"]["parameters"]
+    status = next(p for p in params if p.get("name") == "status" and p.get("in") == "query")
+    assert sorted(str(v) for v in status["schema"]["enum"]) == literals(T.RenderJobStatus)
 
 
 # ---------------------------------------------------------------- endpoints
@@ -257,7 +273,9 @@ SKIPPED = {
 CALLS: Dict[str, Callable[[Client], Any]] = {
     "POST /auth": lambda c: c.whoami(),
     "POST /render": lambda c: c.render("t"),
+    "GET /render-jobs": lambda c: c.render_jobs.list(),
     "GET /render-jobs/{id}": lambda c: c.render_jobs.get("j"),
+    "POST /render-jobs/{id}/cancel": lambda c: c.render_jobs.cancel("j"),
     "GET /renders": lambda c: c.renders.list(),
     "GET /renders/{id}": lambda c: c.renders.get("r"),
     "DELETE /renders/{id}/files": lambda c: c.renders.delete_files("r"),

@@ -120,6 +120,17 @@ class RenderJobFailedError(SDKError):
         super().__init__(f"Render job {self.job_id} failed: {self.code}: {self.message}")
 
 
+class RenderJobCanceledError(SDKError):
+    """A render job ended ``canceled``: it was canceled before it started.
+    Nothing was rendered and no credits were charged."""
+
+    def __init__(self, job: "RenderJob") -> None:
+        self.job = job
+        self.job_id: str = job.get("id", "")
+        self.message: str = "The render job was canceled. No credits were charged."
+        super().__init__(self.message)
+
+
 class DesignJobFailedError(SDKError):
     """A design generation ended ``failed``. Its AI credits were refunded."""
 
@@ -181,6 +192,7 @@ __all__ = [
     "PaymentRequiredError",
     "PermissionDeniedError",
     "RateLimitError",
+    "RenderJobCanceledError",
     "RenderJobFailedError",
     "SDKError",
     "UnprocessableEntityError",

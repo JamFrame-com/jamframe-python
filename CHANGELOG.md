@@ -12,6 +12,34 @@
   long as the file is kept.
 - Workflows: a `notion` source (rows from a Notion database) and a
   `notion_update` step that writes each render back to its Notion row.
+- `render_file()`: the rendered file itself, not a link
+  (`response.type: "file"`). It returns a `RenderFile` with the bytes
+  (`content`), `content_type`, `file_name`, `render_id`, `credits`, `pages`,
+  `duration_ms`, `ai_credits` and `warnings`. For one image or a PDF.
+  `render()` refuses `response.type: "file"` before sending.
+- Render jobs: `render_jobs.list()` and `render_jobs.iter()` (with a
+  `status` filter), and `render_jobs.cancel()` for a job that is still
+  queued. A job can now be `canceled`.
+- `tag` on `render_async()`, `render_and_wait()` and `render()` (render jobs
+  only): your own text, such as an order id. It comes back as the job's
+  `tag`.
+- Waiting for a render job keeps polling only while it is `queued` or
+  `running`. A canceled job raises the new `RenderJobCanceledError`. A
+  status the SDK doesn't know, or a `succeeded` job without a `result`,
+  raises an error instead of waiting until the timeout.
+- `translate_note` (with `translate`) tells the AI what the design is about.
+  `lang` now works on its own: it sets the design's language and costs
+  nothing.
+- Videos: the formats `webm` and `gif`; the response options `frameRate`,
+  `length`, `from`, `to`, `splitPages` and `transition`; `quality` for
+  videos too; `durations` in the answer (with `splitPages`); `words` on
+  subtitle cues, for word timing. Automatic subtitles
+  (`{"subtitles": "auto"}` in `modifications`) need nothing new.
+- Images and PDFs: `response.name` names the files (the answer's
+  `data.name` is the cleaned name), and `response.pdf` sets the PDF's
+  `title`, `author`, `subject`, `keywords` and paper size (`dpi`).
+- The `webhook_url` callback can also be `render.canceled`
+  (`RenderJobCallback`).
 
 ## 0.1.0
 
