@@ -266,6 +266,36 @@ except ConflictError:
 
 Only a job that is still `queued` can be canceled.
 
+### Save to your own storage
+
+`"storage"` in `response` also saves the files to your own S3 or R2 bucket,
+Azure Blob Storage container or Google Drive folder. Add the connection
+once on the app's **Storage** page, then name it in a render. The files
+still get their usual links.
+
+```python
+r = client.render("tpl_id", response={
+    "format": "pdf", "name": "Invoice 1042",
+    "storage": {"connection": "sc4f1d0c3a9b2e7f6a1c5d8e09", "folder": "invoices/2026"},
+})
+r["data"]["storage"]
+# {'connection': 'sc4f…', 'provider': 's3', 'status': 'succeeded',
+#  'files': [{'path': 'invoices/2026/Invoice-1042.pdf', 'url': 'https://…'}]}
+
+# Find the connection ids (the API never returns their secrets).
+for c in client.storage_connections.list():
+    print(c["id"], c["name"], c["provider"], c["folder"])
+client.storage_connections.get("sc4f1d0c3a9b2e7f6a1c5d8e09")
+```
+
+Without `folder`, files go to the connection's own folder (`""` is the top
+of the bucket). It works with every response type, with `sizes`, with
+render jobs (`job["result"]["storage"]`) and with `render_file()`. An
+unknown connection is a `400` before anything renders. A failed upload never
+fails the render: `storage["status"]` is `"failed"`, `storage["error"]` says
+why, and `warnings` has a line about it (with `render_file()`, only the
+warning).
+
 ## Render log
 
 ```python

@@ -92,6 +92,7 @@ from .types import (
     SocialPostCreated,
     SocialPostInput,
     SocialPostPage,
+    StorageConnection,
     Transcription,
     WebhookEventType,
     WebhookSubscription,
@@ -143,6 +144,7 @@ class AsyncClient(BaseClient):
         self.design_jobs = AsyncDesignJobs(self)
         self.renders = AsyncRenders(self)
         self.render_jobs = AsyncRenderJobs(self)
+        self.storage_connections = AsyncStorageConnections(self)
         self.signed_urls = AsyncSignedUrls(self)
         self.social = AsyncSocial(self)
         self.workflows = AsyncWorkflows(self)
@@ -303,10 +305,11 @@ class AsyncClient(BaseClient):
         """Render one file and return its bytes (``response.type: "file"``): a :class:`RenderFile`.
 
         For an image of one page (pick it with ``includePages``) or a PDF.
-        Nothing is stored. Videos, ``sizes`` and an image render that would make
-        several files are a ``400``. ``response`` is as in :meth:`render`
-        without ``type`` (always ``"file"``) and ``sizes``; ``name`` names the
-        file. The other options are as in :meth:`render`. Credits as in
+        Nothing is stored, except in your own storage with ``response["storage"]``
+        (a failed upload is only a warning). Videos, ``sizes`` and an image
+        render that would make several files are a ``400``. ``response`` is as
+        in :meth:`render` without ``type`` (always ``"file"``) and ``sizes``;
+        ``name`` names the file. The other options are as in :meth:`render`. Credits as in
         :meth:`render`. A 429 is retried; 5xx answers and network errors are not.
         """
         body = render_body(
@@ -475,6 +478,22 @@ class AsyncRenderJobs(_AsyncResource):
             job_id, "Render job", lambda: self.get(job_id), render_job_done, timeout, poll_interval
         )
         return cast(RenderJob, job)
+
+
+class AsyncStorageConnections(_AsyncResource):
+    """Your own S3 or R2 buckets, Azure Blob Storage containers and Google Drive
+    folders, for ``response["storage"]`` (``/storage-connections``). They are
+    added on the app's Storage page; the API only reads them (no secrets)."""
+
+    async def list(self) -> List[StorageConnection]:
+        """Every storage connection in the workspace."""
+        result = await self._client._request("GET", "/storage-connections")
+        return cast(List[StorageConnection], unwrap(result, "connections"))
+
+    async def get(self, connection_id: str) -> StorageConnection:
+        """One storage connection by id."""
+        result = await self._client._request("GET", f"/storage-connections/{path_segment(connection_id)}")
+        return cast(StorageConnection, unwrap(result, "connection"))
 
 
 class AsyncDesigns(_AsyncResource):

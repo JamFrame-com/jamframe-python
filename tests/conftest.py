@@ -159,6 +159,31 @@ POST = {
     "createdAt": "2026-11-09T12:00:00.000Z",
 }
 
+STORAGE_CONNECTION = {
+    "id": "sc_1",
+    "name": "Invoices bucket",
+    "provider": "s3",
+    "folder": "invoices",
+    "bucket": "acme-invoices",
+    "region": "eu-west-1",
+    "accessKeyId": "AKIAIOSFODNN7EXAMPLE",
+    "secretTail": "KEY1",
+    "createdAt": "2026-12-01T09:00:00.000Z",
+    "lastUsedAt": None,
+}
+
+STORAGE_RESULT = {
+    "connection": "sc_1",
+    "provider": "s3",
+    "status": "succeeded",
+    "files": [
+        {
+            "path": "invoices/2026/Invoice-1042.pdf",
+            "url": "https://s3.console.aws.amazon.com/s3/object/acme-invoices?prefix=invoices%2F2026%2FInvoice-1042.pdf",
+        }
+    ],
+}
+
 SUBSCRIPTION = {
     "id": "sub_1",
     "url": "https://example.com/hook",

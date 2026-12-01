@@ -11,13 +11,25 @@ from jamframe import (
     BadRequestError,
     ConflictError,
     InternalServerError,
+    NotFoundError,
     RateLimitError,
     RenderJobCanceledError,
     RenderJobFailedError,
     SDKError,
 )
 
-from .conftest import DESIGN, POST, RESULT, FakeTime, MockAPI, job, json_response, make_async_client
+from .conftest import (
+    DESIGN,
+    POST,
+    RESULT,
+    STORAGE_CONNECTION,
+    STORAGE_RESULT,
+    FakeTime,
+    MockAPI,
+    job,
+    json_response,
+    make_async_client,
+)
 
 
 def run(coro: Any) -> Any:
@@ -176,6 +188,30 @@ def test_async_renders_get(api: MockAPI, fake_time: FakeTime) -> None:
     client = make_async_client(api, fake_time)
     assert run(client.renders.get("rnd_1")) == item
     assert api.last.url.path == "/v1/renders/rnd_1"
+
+
+def test_async_render_sends_storage_and_reads_the_result(api: MockAPI, fake_time: FakeTime) -> None:
+    api.add("POST", "/render", json_response(200, {"data": dict(RESULT, storage=STORAGE_RESULT)}))
+    client = make_async_client(api, fake_time)
+    out = run(client.render("tpl_1", response={"format": "pdf", "storage": {"connection": "sc_1", "folder": "invoices/2026"}}))
+    assert out["data"].get("storage") == STORAGE_RESULT
+    assert api.body()["response"] == {"format": "pdf", "storage": {"connection": "sc_1", "folder": "invoices/2026"}}
+
+
+def test_async_storage_connections(api: MockAPI, fake_time: FakeTime) -> None:
+    api.add("GET", "/storage-connections", json_response(200, {"connections": [STORAGE_CONNECTION]}))
+    api.add("GET", "/storage-connections/sc_1", json_response(200, {"connection": STORAGE_CONNECTION}))
+    api.add("GET", "/storage-connections/nope", json_response(404, {"error": "NOT_FOUND", "message": "Storage connection nope not found in this workspace"}))
+    client = make_async_client(api, fake_time)
+    assert run(client.storage_connections.list()) == [STORAGE_CONNECTION]
+    assert run(client.storage_connections.get("sc_1")) == STORAGE_CONNECTION
+    with pytest.raises(NotFoundError):
+        run(client.storage_connections.get("nope"))
+    assert api.calls() == [
+        "GET /v1/storage-connections",
+        "GET /v1/storage-connections/sc_1",
+        "GET /v1/storage-connections/nope",
+    ]
 
 
 def test_async_retries(api: MockAPI, fake_time: FakeTime) -> None:

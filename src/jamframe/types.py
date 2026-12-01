@@ -126,6 +126,8 @@ TransitionType = Literal[
     "flip",
 ]
 """A transition between a video's pages for ``response["transition"]``; ``none`` is a hard cut."""
+StorageProvider = Literal["s3", "r2", "azure", "google_drive"]
+"""Where a storage connection saves files: an S3 or R2 bucket, an Azure Blob Storage container or a Google Drive folder."""
 WorkflowRunStatus = Literal["queued", "running", "succeeded", "partial", "failed", "canceled"]
 """``succeeded``, ``partial``, ``failed`` and ``canceled`` are final."""
 SocialMetricName = Literal["impressions", "reach", "likes", "comments", "shares", "saves", "clicks", "engagement"]
@@ -356,6 +358,25 @@ class TransitionOptions(_TransitionOptionsRequired, total=False):
     duration: float
 
 
+class _StorageOptionsRequired(TypedDict):
+    connection: str
+
+
+class StorageOptions(_StorageOptionsRequired, total=False):
+    """``response["storage"]``: also save the files to your own storage.
+
+    ``connection``: a storage connection's id (up to 64 characters; see
+    :meth:`StorageConnections.list`). ``folder`` (up to 200 characters): a
+    path in the bucket or container (``invoices/2026``; ``""`` for the top), or
+    a Drive folder name or link; without it, the connection's own folder.
+    Each file is saved as ``<folder>/<file name>`` (``response.name``, or the
+    render's file id). An unknown connection is a ``400`` before anything
+    renders; a failed upload never fails the render.
+    """
+
+    folder: str
+
+
 # ``from`` is a Python keyword, so it is declared with the functional syntax.
 _RenderOptionsKeywords = TypedDict("_RenderOptionsKeywords", {"from": float}, total=False)
 
@@ -376,6 +397,7 @@ class _RenderOptionsShared(_RenderOptionsKeywords, total=False):
     transition: Union[TransitionType, TransitionOptions]
     name: str
     pdf: PdfOptions
+    storage: StorageOptions
     cmyk: Union[bool, CmykOptions]
     compress: Union[bool, CompressOptions]
 
@@ -391,6 +413,10 @@ class RenderOptions(_RenderOptionsShared, total=False):
     stretched or shortened to fit), ``from`` and ``to`` (render only that part),
     ``splitPages`` (one video per page) and ``transition`` (one transition
     between every page, or ``none``).
+
+    ``storage`` also saves the files to your own storage (a storage
+    connection from the app's Storage page); the answer's ``storage`` says
+    what was saved where. It works with every ``type``, ``sizes`` and render jobs.
 
     ``cmyk`` and ``compress`` are **experimental** and PDF only: CMYK colours
     for print (``True`` uses ``fogra39``) and a smaller file (``True`` uses the
@@ -457,6 +483,33 @@ class SizedContent(_SizedContentRequired, total=False):
     urls: List[str]
 
 
+class StorageResultFile(TypedDict):
+    """One saved file: its path in the bucket or container (or the Drive folder and
+    name), and a link to see it (the AWS console, the Cloudflare dashboard, the
+    blob's address in Azure, or the file in Drive)."""
+
+    path: str
+    url: Optional[str]
+
+
+class _StorageResultRequired(TypedDict):
+    connection: str
+    provider: Optional[StorageProvider]
+    status: Literal["succeeded", "failed"]
+    files: List[StorageResultFile]
+
+
+class StorageResult(_StorageResultRequired, total=False):
+    """With ``response.storage``: what was saved to your own storage, or why not.
+
+    ``provider`` is ``None`` when the connection was deleted. When ``status``
+    is ``failed``, ``error`` says what went wrong and ``files`` lists the files
+    saved before it did. The render itself succeeded, and its answer has a warning.
+    """
+
+    error: str
+
+
 class _RenderResultRequired(TypedDict):
     content: Union[str, List[str], List[SizedContent]]
     type: Literal["url", "base64"]
@@ -477,6 +530,7 @@ class RenderResult(_RenderResultRequired, total=False):
     credits for AI layers, ``translate`` or automatic subtitles (0 when cached).
     ``durations``: each video's length with ``splitPages``. ``name``: the
     files' cleaned name (with ``response.name``), without the extension.
+    ``storage``: with ``response.storage``, what was saved to your own storage.
     """
 
     urls: List[str]
@@ -487,6 +541,7 @@ class RenderResult(_RenderResultRequired, total=False):
     name: str
     subtitles: str
     aiCredits: int
+    storage: StorageResult
 
 
 class RenderResponse(TypedDict):
@@ -613,6 +668,51 @@ class RenderPage(TypedDict):
     renders: List[RenderItem]
     pagination: Pagination
     totals: RenderTotals
+
+
+# ---------------------------------------------------------------- storage connections
+
+
+class StorageGoogleAccount(TypedDict):
+    """The Google account a Google Drive connection saves with."""
+
+    id: str
+    email: str
+    status: str
+
+
+class _StorageConnectionRequired(TypedDict):
+    id: str
+    name: str
+    provider: StorageProvider
+    folder: str
+    createdAt: str
+    lastUsedAt: Optional[str]
+
+
+class StorageConnection(_StorageConnectionRequired, total=False):
+    """A place of your own where renders can also be saved (``response["storage"]``).
+
+    Added, tested and deleted on the app's Storage page; the secret access
+    key (or SAS token) is never returned. ``folder``: where files go when a
+    render names no folder. Which other fields are set depends on
+    ``provider``: ``bucket`` and ``accessKeyId`` (S3 and R2), ``region``
+    (S3), ``accountId`` and ``jurisdiction`` (R2), ``accountName``,
+    ``container`` and ``sasExpiresAt`` (Azure: when the SAS token stops
+    working), ``googleAccount`` (Google Drive; ``None`` when that account was
+    removed). ``secretTail``: the secret's last 4 characters.
+    """
+
+    bucket: str
+    region: str
+    accountId: str
+    jurisdiction: Literal["default", "eu"]
+    accessKeyId: str
+    secretTail: str
+    accountName: str
+    container: str
+    sasExpiresAt: Optional[str]
+    googleAccount: Optional[StorageGoogleAccount]
 
 
 # ---------------------------------------------------------------- signed URLs

@@ -139,6 +139,17 @@ def test_503_on_get_is_retried(api: MockAPI, client: Client, fake_time: FakeTime
     assert fake_time.sleeps == [0.5, 1.0]
 
 
+def test_5xx_on_storage_connection_reads_is_retried(api: MockAPI, client: Client, fake_time: FakeTime) -> None:
+    unavailable = json_response(503, {"error": "INTERNAL", "message": "busy"})
+    connection = {"id": "sc_1", "name": "Bucket", "provider": "s3", "folder": "", "createdAt": "", "lastUsedAt": None}
+    api.add("GET", "/storage-connections/sc_1", unavailable, json_response(200, {"connection": connection}))
+    assert client.storage_connections.get("sc_1") == connection
+    api.add("GET", "/storage-connections", unavailable, json_response(200, {"connections": [connection]}))
+    assert client.storage_connections.list() == [connection]
+    assert len(api.requests) == 4
+    assert fake_time.sleeps == [0.5, 0.5]
+
+
 def test_503_on_post_render_is_not_retried(api: MockAPI, client: Client, fake_time: FakeTime) -> None:
     api.add("POST", "/render", json_response(503, {"error": "INTERNAL", "message": "busy"}), json_response(200, {"data": RESULT}))
     with pytest.raises(InternalServerError):

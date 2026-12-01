@@ -1348,6 +1348,66 @@ paths:
               schema: { $ref: '#/components/schemas/ApiError' }
               example: { error: CONFLICT, message: The render job already started (running) }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /storage-connections:
+    get:
+      tags: [Render]
+      operationId: listStorageConnections
+      summary: List storage connections
+      description: |
+        The workspace's storage connections, for `response.storage.connection`.
+        They are added, tested and deleted on the **Storage** page in the
+        app. No secrets are returned.
+      responses:
+        '200':
+          description: The storage connections.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connections]
+                properties:
+                  connections:
+                    type: array
+                    items: { $ref: '#/components/schemas/StorageConnection' }
+              example:
+                connections:
+                  - id: sc4f1d0c3a9b2e7f6a1c5d8e09
+                    name: Invoices bucket
+                    provider: s3
+                    folder: invoices
+                    bucket: acme-invoices
+                    region: eu-west-1
+                    accessKeyId: AKIAIOSFODNN7EXAMPLE
+                    secretTail: KEY1
+                    createdAt: '2026-12-01T09:00:00.000Z'
+                    lastUsedAt: '2026-12-01T09:12:31.000Z'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /storage-connections/{id}:
+    get:
+      tags: [Render]
+      operationId: getStorageConnection
+      summary: Get a storage connection
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, maxLength: 64 }
+      responses:
+        '200':
+          description: The storage connection.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connection]
+                properties:
+                  connection: { $ref: '#/components/schemas/StorageConnection' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /renders:
     get:
       tags: [Render]
@@ -4165,6 +4225,76 @@ components:
                 True on the Free plan: its AI credits are given once and don't
                 renew at `periodEnd`; `used` counts every credit spent on Free.
 
+    StorageResult:
+      type: object
+      required: [connection, provider, status, files]
+      description: With `response.storage`, what was saved to your own storage, or why not.
+      properties:
+        connection: { type: string, description: The storage connection's id. }
+        provider:
+          type: [string, 'null']
+          enum: [s3, r2, azure, google_drive, null]
+          description: '`null` when the connection was deleted.'
+        status:
+          type: string
+          enum: [succeeded, failed]
+        files:
+          type: array
+          description: Each saved file's path in the bucket or container (or the Drive folder and name), and a link to see it (the AWS console, the Cloudflare dashboard, the blob's address in Azure, or the file in Drive). When `failed`, the files saved before the failure.
+          items:
+            type: object
+            required: [path, url]
+            properties:
+              path: { type: string }
+              url: { type: [string, 'null'], format: uri }
+        error:
+          type: string
+          description: When `failed`, what went wrong. The render itself succeeded.
+      example:
+        connection: sc4f1d0c3a9b2e7f6a1c5d8e09
+        provider: s3
+        status: succeeded
+        files:
+          - path: invoices/2026/Invoice-1042.pdf
+            url: https://s3.console.aws.amazon.com/s3/object/acme-invoices?region=eu-west-1&prefix=invoices%2F2026%2FInvoice-1042.pdf
+    StorageConnection:
+      type: object
+      required: [id, name, provider, folder, createdAt, lastUsedAt]
+      description: A place of your own where renders can also be saved. Added on the Storage page; the secret access key is never returned.
+      properties:
+        id: { type: string }
+        name: { type: string }
+        provider:
+          type: string
+          enum: [s3, r2, azure, google_drive]
+        folder: { type: string, description: 'Where files go when a render names no folder.' }
+        bucket: { type: string, description: S3 and R2. }
+        region: { type: string, description: S3. }
+        accountId: { type: string, description: R2 (the Cloudflare account). }
+        jurisdiction:
+          type: string
+          enum: [default, eu]
+          description: R2.
+        accessKeyId: { type: string, description: S3 and R2. }
+        secretTail: { type: string, description: The secret access key's (or SAS token's) last 4 characters. }
+        accountName: { type: string, description: Azure (the storage account). }
+        container: { type: string, description: Azure. }
+        sasExpiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: Azure. When the SAS token stops working; replace it on the Storage page before then.
+        googleAccount:
+          description: Google Drive. `null` when that Google account was removed.
+          oneOf:
+            - type: object
+              required: [id, email, status]
+              properties:
+                id: { type: string }
+                email: { type: string }
+                status: { type: string }
+            - type: 'null'
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: [string, 'null'], format: date-time }
     Pagination:
       type: object
       required: [nextCursor, hasMore]
@@ -5014,6 +5144,38 @@ components:
                 resolution of the PDF's pictures.
               example: 300
           example: { title: Invoice 1042, author: Acme Ltd, subject: Invoice for November 2026, keywords: [invoice, acme] }
+        storage:
+          type: object
+          additionalProperties: false
+          required: [connection]
+          description: |
+            Also save the files to your own storage: an Amazon S3 or
+            Cloudflare R2 bucket, an Azure Blob Storage container, or a
+            Google Drive folder, saved once as a
+            storage connection on the **Storage** page (Developers). The
+            files still get the usual links too. Each file is saved as
+            `<folder>/<file name>`: the file name is `response.name`
+            (cleaned) or the render's file id, with `-p1`… for several files
+            and `-s1`… per size. The answer's `storage` says what was saved
+            where. If the upload fails (a wrong key, a deleted bucket), the
+            render still succeeds and is charged: `storage.status` is
+            `failed` with the reason, and the answer has a warning. An
+            unknown connection is a `400` before anything renders. Works
+            with every `type`, with `sizes` and with render jobs.
+          properties:
+            connection:
+              type: string
+              maxLength: 64
+              description: The storage connection's id (`GET /storage-connections`).
+            folder:
+              type: string
+              maxLength: 200
+              description: |
+                The folder: a path in the bucket or container
+                (`invoices/2026`; `""` for the top), or a Drive folder name
+                or link. Without
+                it, the connection's own folder.
+          example: { connection: sc4f1d0c3a9b2e7f6a1c5d8e09, folder: invoices/2026 }
         cmyk:
           description: |
             **Experimental.** PDF only (`"format": "pdf"`); off by default.
@@ -5204,6 +5366,8 @@ components:
             fresh signed link (`https://api.jamframe.com/file/<token>.<ext>`)
             and answers `404` once the file is deleted.
 
+        storage:
+          $ref: '#/components/schemas/StorageResult'
     RenderItem:
       type: object
       description: One render from the workspace's render log.

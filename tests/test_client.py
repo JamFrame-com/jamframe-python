@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,8 @@ from .conftest import (
     KEY,
     POST,
     RESULT,
+    STORAGE_CONNECTION,
+    STORAGE_RESULT,
     SUBSCRIPTION,
     FakeTime,
     MockAPI,
@@ -156,6 +159,43 @@ def test_render_waits_for_a_202(api: MockAPI, client: Client, fake_time: FakeTim
     assert out["warnings"] == ["w"]
     assert "async" not in api.body(0)
     assert fake_time.sleeps == [1.0]
+
+
+def test_render_sends_storage_and_reads_the_result(api: MockAPI, client: Client) -> None:
+    data = dict(RESULT, format="pdf", name="Invoice-1042", storage=STORAGE_RESULT)
+    api.add("POST", "/render", json_response(200, {"data": data}))
+    out = client.render(
+        "tpl_1",
+        response={"format": "pdf", "name": "Invoice 1042", "storage": {"connection": "sc_1", "folder": "invoices/2026"}},
+    )
+    assert out["data"].get("storage") == STORAGE_RESULT
+    assert api.body()["response"] == {
+        "format": "pdf",
+        "name": "Invoice 1042",
+        "storage": {"connection": "sc_1", "folder": "invoices/2026"},
+    }
+
+
+def test_render_failed_upload_is_a_warning(api: MockAPI, client: Client) -> None:
+    storage: Any = {"connection": "sc_9", "provider": None, "status": "failed", "files": [], "error": "The storage connection was deleted"}
+    warning = "response.storage: the files weren't saved to your storage: The storage connection was deleted. They are still in JamFrame."
+    api.add("POST", "/render", json_response(200, {"data": dict(RESULT, storage=storage), "warnings": [warning]}))
+    out = client.render("tpl_1", response={"storage": {"connection": "sc_9"}})
+    assert out["data"].get("storage") == storage
+    assert out["warnings"] == [warning]
+    assert api.body()["response"] == {"storage": {"connection": "sc_9"}}
+
+
+def test_render_and_wait_reads_the_job_result_storage(api: MockAPI, client: Client) -> None:
+    storage = {"connection": "sc_2", "provider": "google_drive", "status": "succeeded", "files": [{"path": "JamFrame renders/Promo.mp4", "url": "https://drive.google.com/file/d/abc/view"}]}
+    succeeded = job("succeeded")
+    succeeded["result"]["storage"] = storage
+    api.add("POST", "/render", json_response(202, {"data": {"jobId": "job_1", "status": "queued"}}))
+    api.add("GET", "/render-jobs/job_1", json_response(200, {"job": succeeded}))
+    done = client.render_and_wait("tpl_1", response={"format": "mp4", "storage": {"connection": "sc_2"}})
+    assert done["result"] is not None and done["result"].get("storage") == storage
+    assert api.body(0)["response"] == {"format": "mp4", "storage": {"connection": "sc_2"}}
+    assert api.body(0)["async"] is True
 
 
 def test_render_async(api: MockAPI, client: Client) -> None:
@@ -398,6 +438,16 @@ def test_render_file_pdf_with_ai_and_no_name(api: MockAPI, client: Client) -> No
     assert api.body()["response"] == {"format": "pdf", "pdf": {"title": "Invoice", "dpi": 300}, "type": "file"}
 
 
+def test_render_file_sends_storage_and_a_failed_upload_is_a_warning(api: MockAPI, client: Client) -> None:
+    warning = 'response.storage: the files weren\'t saved to "Invoices bucket": Access Denied. They are still in JamFrame.'
+    headers = {"Content-Type": "image/png", "X-Render-Id": "rnd_9", "X-Render-Warnings": json.dumps([warning])}
+    api.add("POST", "/render", httpx.Response(200, content=PNG, headers=headers))
+    file = client.render_file("tpl_1", response={"format": "png", "storage": {"connection": "sc_1", "folder": ""}})
+    assert file.content == PNG
+    assert file.warnings == [warning]
+    assert api.body()["response"] == {"format": "png", "storage": {"connection": "sc_1", "folder": ""}, "type": "file"}
+
+
 def test_render_file_error_is_the_json_envelope(api: MockAPI, client: Client) -> None:
     message = 'response.type "file" returns one file, and this render makes 3 images.'
     api.add("POST", "/render", json_response(400, {"error": "VALIDATION_ERROR", "message": message}))
@@ -542,6 +592,42 @@ def test_renders_get(api: MockAPI, client: Client) -> None:
         client.renders.get("nope")
     with pytest.raises(SDKError):
         client.renders.get("")
+
+
+# ---------------------------------------------------------------- storage connections
+
+
+def test_storage_connections_list(api: MockAPI, client: Client) -> None:
+    drive = {
+        "id": "sc_2",
+        "name": "Team Drive",
+        "provider": "google_drive",
+        "folder": "JamFrame renders",
+        "googleAccount": {"id": "wc_1", "email": "team@example.com", "status": "active"},
+        "createdAt": "2026-12-01T09:05:00.000Z",
+        "lastUsedAt": "2026-12-01T09:12:31.000Z",
+    }
+    api.add("GET", "/storage-connections", json_response(200, {"connections": [STORAGE_CONNECTION, drive]}))
+    assert client.storage_connections.list() == [STORAGE_CONNECTION, drive]
+    assert api.calls() == ["GET /v1/storage-connections"]
+
+
+def test_storage_connections_get(api: MockAPI, client: Client) -> None:
+    api.add("GET", "/storage-connections/sc/1", json_response(200, {"connection": STORAGE_CONNECTION}))  # url.path is decoded
+    assert client.storage_connections.get("sc/1") == STORAGE_CONNECTION
+    assert api.last.method == "GET"
+    assert api.last.url.raw_path == b"/v1/storage-connections/sc%2F1"
+    with pytest.raises(SDKError):
+        client.storage_connections.get("")
+
+
+def test_storage_connections_get_404(api: MockAPI, client: Client) -> None:
+    message = "Storage connection nope not found in this workspace"
+    api.add("GET", "/storage-connections/nope", json_response(404, {"error": "NOT_FOUND", "message": message}))
+    with pytest.raises(NotFoundError) as info:
+        client.storage_connections.get("nope")
+    assert info.value.code == "NOT_FOUND"
+    assert info.value.message == message
 
 
 # ---------------------------------------------------------------- signed URLs

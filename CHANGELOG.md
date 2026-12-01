@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.2
+
+- Save renders to your own storage: the new response option
+  `"storage": {"connection": …, "folder": …}` also saves the files to an S3
+  or R2 bucket, an Azure Blob Storage container or a Google Drive folder.
+  `folder` is optional. It works with every response type, with `sizes`,
+  with render jobs and with `render_file()`.
+- The answer's `storage` says what was saved and where: the connection, the
+  provider, `succeeded` or `failed`, and each file's path and link. A failed
+  upload never fails the render. You get `status: "failed"`, the reason in
+  `error`, and a warning. With `render_file()`, you get only the warning.
+- `storage_connections.list()` and `storage_connections.get(connection_id)`
+  read your storage connections (`GET /storage-connections`), so you can find
+  their ids. Both work on `Client` and `AsyncClient`. You add connections on
+  the app's Storage page. The API never returns their secrets.
+- New types: `StorageOptions`, `StorageResult`, `StorageResultFile`,
+  `StorageProvider`, `StorageConnection` and `StorageGoogleAccount`.
+
 ## 0.1.1
 
 - `AiCredits.oneTime` (AI status): true on the Free plan, whose AI credits are

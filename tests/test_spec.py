@@ -73,7 +73,8 @@ def spec_fields(pointer: str) -> List[str]:
 
 
 def spec_enum(pointer: str) -> List[str]:
-    values = {str(v) for p in parts(at(pointer)) for v in p.get("enum", [])}
+    """The enum's values, without ``null`` (the SDK type is ``Optional`` for that)."""
+    values = {str(v) for p in parts(at(pointer)) for v in p.get("enum", []) if v is not None}
     assert values, f"no enum at {pointer}"
     return sorted(values)
 
@@ -107,6 +108,7 @@ FIELDS = [
     ("RenderOptions.compress", T.CompressOptions),
     ("RenderOptions.pdf", T.PdfOptions),
     ("RenderOptions.transition", T.TransitionOptions),
+    ("RenderOptions.storage", T.StorageOptions),
     ("SignedUrlRequest", T.SignedUrlRequest),
     ("SignedUrlRequest.response", T.SignedUrlOptions),
     ("SocialPostInput", T.SocialPostInput),
@@ -143,6 +145,10 @@ FIELDS = [
     ("DesignGenerateCallback", T.DesignGenerateCallback),
     ("RenderResult", T.RenderResult),
     ("SizedContent", T.SizedContent),
+    ("StorageResult", T.StorageResult),
+    ("StorageResult.files", T.StorageResultFile),
+    ("StorageConnection", T.StorageConnection),
+    ("StorageConnection.googleAccount", T.StorageGoogleAccount),
     ("RenderJob", T.RenderJob),
     ("RenderJobCallback", T.RenderJobCallback),
     ("RenderItem", T.RenderItem),
@@ -220,6 +226,10 @@ ENUMS = [
     ("RenderResult.type", field(T.RenderResult, "type")),
     ("RenderOptions.cmyk.profile", T.CmykProfile),
     ("RenderOptions.compress.preset", T.CompressPreset),
+    ("StorageResult.provider", field(T.StorageResult, "provider")),
+    ("StorageResult.status", field(T.StorageResult, "status")),
+    ("StorageConnection.provider", T.StorageProvider),
+    ("StorageConnection.jurisdiction", field(T.StorageConnection, "jurisdiction")),
     ("RenderJob.status", T.RenderJobStatus),
     ("RenderJobCallback.event", field(T.RenderJobCallback, "event")),
     ("RenderItem.source", T.RenderSource),
@@ -276,6 +286,8 @@ CALLS: Dict[str, Callable[[Client], Any]] = {
     "GET /render-jobs": lambda c: c.render_jobs.list(),
     "GET /render-jobs/{id}": lambda c: c.render_jobs.get("j"),
     "POST /render-jobs/{id}/cancel": lambda c: c.render_jobs.cancel("j"),
+    "GET /storage-connections": lambda c: c.storage_connections.list(),
+    "GET /storage-connections/{id}": lambda c: c.storage_connections.get("s"),
     "GET /renders": lambda c: c.renders.list(),
     "GET /renders/{id}": lambda c: c.renders.get("r"),
     "DELETE /renders/{id}/files": lambda c: c.renders.delete_files("r"),
