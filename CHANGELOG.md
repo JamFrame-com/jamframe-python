@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.3
+
+- Tables: a modification value can be a list of rows for a table key
+  (`TableRow`: a dict keyed by column, with `_row` and `_indent`, or the cells
+  in column order). A table's key also takes text, one row per line.
+- `TemplateParameter` has the type `table`, with `columns` (`TableColumnInfo`:
+  key, title, and `image` or `qr` for picture and QR code columns) and the
+  sample `rows`.
+
 ## 0.1.2
 
 - Save renders to your own storage: the new response option

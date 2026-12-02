@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, List
 
 import httpx
 import pytest
@@ -23,6 +23,7 @@ from jamframe import (
     file_urls,
 )
 from jamframe._base import content_disposition_filename, normalize_base_url
+from jamframe.types import TableRow
 
 from .conftest import (
     BASE,
@@ -174,6 +175,18 @@ def test_render_sends_storage_and_reads_the_result(api: MockAPI, client: Client)
         "name": "Invoice 1042",
         "storage": {"connection": "sc_1", "folder": "invoices/2026"},
     }
+
+
+def test_render_sends_table_rows_as_given(api: MockAPI, client: Client) -> None:
+    api.add("POST", "/render", json_response(200, {"data": dict(RESULT, format="pdf")}))
+    items: List[TableRow] = [
+        {"description": "Menu board redesign", "qty": 1, "rate": 450},
+        {"_row": "group", "description": "Photos"},
+        {"description": "Retouching", "_indent": 1, "qty": 30, "rate": 8},
+        ["Rush fee", 1, 150, None],
+    ]
+    client.render("doc-invoice", {"items": items, "currency": "EUR"}, response={"format": "pdf"})
+    assert api.body()["modifications"] == {"items": items, "currency": "EUR"}
 
 
 def test_render_failed_upload_is_a_warning(api: MockAPI, client: Client) -> None:

@@ -155,6 +155,35 @@ Their options and output may still change.
 `"pdf": {"dpi": 300}` sets the paper size for a design made at print pixel
 sizes: a 2480×3508 design at 300 dpi prints as A4.
 
+### Tables
+
+A table's key takes its rows: a list of dicts keyed by column, or text with one
+row per line and cells split by `|`. `client.designs.get(id)` lists a table as a
+parameter of type `table`, with its `columns` and sample `rows`. A table can add
+pages for long lists, and its columns can work values out with formulas, like
+the library invoices' amounts from `qty * rate`.
+
+```python
+# A library invoice: the items go into its table; it adds pages when they don't fit.
+client.render(
+    "doc-invoice",
+    {
+        "client": "Corner Café",
+        "currency": "EUR",
+        "items": [
+            {"description": "Menu board redesign", "qty": 1, "rate": 450},
+            {"_row": "group", "description": "Photos"},
+            {"description": "Retouching", "_indent": 1, "qty": 30, "rate": 8},
+        ],
+        "total": "€690.00",
+    },
+    response={"format": "pdf"},
+)
+```
+
+`"_row": "group"` makes a heading across the table, `"_row": "subtotal"` a bold
+row with a line above, and `"_indent"` (1 to 3) moves a row in. At most 500 rows.
+
 ### The file itself
 
 `render_file()` gives you the file's bytes instead of a link. Use it for one

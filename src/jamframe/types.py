@@ -74,7 +74,7 @@ ResultFormat = Literal["png", "jpeg", "webp", "pdf", "mp4", "webm", "gif"]
 
 DesignSource = Literal["workspace", "library"]
 Orientation = Literal["landscape", "portrait", "square"]
-ParameterType = Literal["text", "image", "qr", "shape", "video", "audio", "subtitles", "variable"]
+ParameterType = Literal["text", "image", "qr", "shape", "video", "table", "audio", "subtitles", "variable"]
 RenderJobStatus = Literal["queued", "running", "succeeded", "failed", "canceled"]
 """``succeeded``, ``failed`` and ``canceled`` are final. ``canceled``: canceled before it
 started (:meth:`RenderJobs.cancel`); nothing was rendered or charged."""
@@ -192,14 +192,32 @@ class _TemplateParameterRequired(TypedDict):
     example: str
 
 
+class _TableColumnInfoRequired(TypedDict):
+    key: str
+    title: str
+
+
+class TableColumnInfo(_TableColumnInfoRequired, total=False):
+    """A table parameter's column: its ``key`` is what the table's rows take.
+    ``type``: ``image`` (cells take an image URL) or ``qr`` (the value of a QR
+    code). Absent: text."""
+
+    type: Literal["image", "qr"]
+
+
 class TemplateParameter(_TemplateParameterRequired, total=False):
     """One key a render's ``modifications`` can set.
 
     ``prompt``: layers filled by AI at render time. Send ``<key>.prompt`` to
     change it, or a plain value to skip the AI.
+
+    Tables: ``columns`` in order, and the sample ``rows`` as a request sends
+    them (``_row`` and ``_indent`` where set).
     """
 
     prompt: str
+    columns: List[TableColumnInfo]
+    rows: List[Dict[str, Union[str, int]]]
 
 
 class TemplateSize(TypedDict):
@@ -318,10 +336,20 @@ class SubtitleCue(_SubtitleCueRequired, total=False):
     words: List[SubtitleCueWord]
 
 
-ModificationValue = Union[str, int, float, bool, None, List[SubtitleCue]]
+TableCellValue = Union[str, int, float, bool, None]
+"""A table cell: numbers and true/false become text as sent; a missing key is an empty cell."""
+TableRow = Union[Dict[str, TableCellValue], List[TableCellValue]]
+"""One row of a table: a dict keyed by column, or its cells in column order.
+``"_row": "group"`` makes a heading across the table (its first cell's text),
+``"_row": "subtotal"`` a bold row with a line above, and ``"_indent"`` (1 to 3)
+moves its first cell in."""
+
+ModificationValue = Union[str, int, float, bool, None, List[SubtitleCue], List[TableRow]]
 Modifications = Dict[str, ModificationValue]
 """Keys: ``title``, ``page2@title``, ``title.color``, ``page2@title.color``, ``audio``, ``subtitles`` …
-(``"subtitles": "auto"`` makes a video's subtitles from its own sound.)"""
+(``"subtitles": "auto"`` makes a video's subtitles from its own sound.) A table's key
+(``items``) takes its rows: a list of :data:`TableRow`, or text with one row per line and
+cells split by ``|``."""
 
 
 class CmykOptions(TypedDict, total=False):
@@ -1569,6 +1597,9 @@ __all__ = [
     "SocialTargetStatus",
     "SubtitleCue",
     "SubtitleCueWord",
+    "TableCellValue",
+    "TableColumnInfo",
+    "TableRow",
     "TemplateParameter",
     "TemplateSize",
     "TikTokPostOptions",

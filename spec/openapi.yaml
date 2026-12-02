@@ -68,6 +68,93 @@ info:
       (below): it renders the image when it is opened, serves it from the
       render cache afterwards, and works for as long as you keep it on.
 
+    ## Long text and extra pages
+
+    A text layer can add pages when its text doesn't fit: in the editor,
+    pick **Overflow: add pages** on the layer, or send
+    `"<key>.addPagesToFit": true`. An image or PDF render then copies the
+    page once for each boxful of text, and each copy shows the next part.
+    The page's other layers repeat on every copy, unless they are set to
+    show on the first or the last page only (`showOn`).
+
+    - Each page costs a credit, as with any template of several pages. A
+      render makes at most 20 pages: text that needs more is a `400`
+      before anything is drawn or charged.
+    - `{{pageNumber}}` and `{{pageCount}}` in text show each page's number
+      and the render's page count ("Page 2 of 3"). Such a template fills
+      them itself: they aren't among its parameters.
+    - `pages` in the answer are the pages made, numbered 1, 2, 3…;
+      `includePages` still picks pages of the template.
+    - The text goes on in whole lines, from the top of each box. A block of
+      text (between blank lines) keeps at least two lines together at the
+      end of a page and at the start of the next, so a heading never ends a
+      page alone.
+    - On the last page, the text ends above a last-page-only layer that sits
+      over its box (a totals box, a signature), adding a page when it has to.
+    - Linked boxes: in the editor, **Continue in** sends text that doesn't
+      fit into another text box on the same page, like a second column (in
+      the template's JSON, `continueIn` holds that layer's id). With **add
+      pages** on the first box, the text then goes on over new pages.
+    - Several texts on one page may each add pages: the longest sets the
+      page count, and a shorter one's box is empty on the extra pages.
+    - Videos (`mp4`, `webm`, `gif`) add no pages: the text stops at the end
+      of its box, and `warnings` says so.
+    - With `response.sizes`, each size is laid out on its own and may make
+      another number of pages.
+
+    ## Tables
+
+    A table layer draws rows of data in columns: an invoice's items, a price
+    list, an order summary. Its key takes the rows, in one of two forms:
+
+    - a list, each row an object keyed by column:
+      `"items": [{ "description": "Sourdough loaf", "qty": 40, "amount": "£168.00" }]`.
+      `GET /designs/{id}` lists the table as a parameter of type `table`,
+      with its `columns` and its sample `rows` in this form. Numbers and
+      true/false become text as sent; keys that match no column are left out
+      and named in `warnings`; a missing key is an empty cell. A row may also
+      be a list of cells in column order. `"_row": "group"` makes a row a
+      heading across the whole table (its first cell's text), `"_row":
+      "subtotal"` a bold row with a line above, and `"_indent"` (1–3) moves
+      its first cell in;
+    - text, one row per line, cells split by `|`:
+      `"items": "Sourdough loaf | 40 | £168.00\nCardamom knot | 36 | £73.80"`.
+      This is what forms, signed and dynamic URLs and spreadsheet columns
+      can send. A line starting with `#` is a group heading, `=` a subtotal,
+      and `>` (one per step) moves a row in; `\|` is a `|` in a cell, `\n` a
+      line break, and a lone `|` an empty row. A list sent as JSON text works
+      too. Text can be up to 200,000 characters (other keys: 20,000).
+
+    At most 500 rows and 2,000 characters a cell; more, or a row that isn't
+    an object, a list or a line of text, is a `400`. `null` or `""` empties
+    the table. Only a table (and `subtitles`) takes a list.
+
+    A column may hold pictures (its cells take an image URL; `columns` in
+    `GET /designs/{id}` gives it `"type": "image"`) or QR codes (its cells
+    take the value to encode; `"type": "qr"`). A picture that can't be
+    loaded leaves its cell empty and is named in `warnings`; the rest of
+    the render goes ahead. A column may also be worked out by a formula set
+    in the editor (see "Formulas"), such as an amount from `qty * price`:
+    send the values it reads.
+
+    ## Formulas
+
+    Templates can work text out with formulas, a small language of their
+    own (no code runs): in text, `{{ upper(name) }}`,
+    `{{ currency(total, "GBP") }}` or `{{ if(vip, "Welcome back", "Hello") }}`;
+    in a table column, `qty * price` or `currency(value, "GBP")`. The
+    variables a formula reads are parameters like any other placeholder:
+    send `name`, `total` or `vip` in `modifications`. Text with numbers in it
+    ("£1,200.50") counts as a number. Until every variable a formula reads
+    has a value, the text shows the formula as written.
+
+    In the editor a table grows with its rows (layers set to move with it
+    stay right below it), keeps a fixed box (rows that don't fit whole are
+    left out), or adds pages, like long text: an image or PDF render copies
+    the page for each boxful of rows. Rows never split, the heading row
+    repeats on each copy, and layers set to show on the last page only
+    (`showOn`) take the totals there. Each page costs a credit, at most 20.
+
     ## Signed and dynamic URLs
 
     Two ways to render from a plain link, with no API key in the page, for
@@ -102,7 +189,7 @@ info:
 
     | Key | Effect |
     | --- | --- |
-    | `title` | Sets every layer whose parameter key is `title`, and every `{{title}}` placeholder in text. Text layers take new text, image layers an image URL, QR layers the encoded value, shape layers a fill colour. |
+    | `title` | Sets every layer whose parameter key is `title`, and every `{{title}}` placeholder in text. Text layers take new text, image layers an image URL, QR layers the encoded value, shape layers a fill colour, table layers their rows (see "Tables"). |
     | `page2@title` | The same, on page 2 only (pages are numbered from 1). |
     | `title.color` | Overrides one style property of the `title` layers. |
     | `page2@title.color` | Both: a style override on page 2 only. |
@@ -113,6 +200,10 @@ info:
     `page`, `audio` and `subtitles` are kept for the page, the audio track and
     the subtitles: they never reach a layer, whatever its key.
 
+    Layers set in the editor to move with another layer (Auto layout) do:
+    hiding a layer, giving it longer text, emptying its text or moving it
+    moves the layers set to move with it.
+
     Style properties by layer type:
 
     - any layer: `hidden`, `x`, `y`, `width`, `height`, `rotation`,
@@ -120,7 +211,9 @@ info:
       `lighten`, `color-dodge`, `color-burn`, `hard-light`, `soft-light`,
       `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`),
       `shadowColor` (a CSS colour; a layer has a shadow when it is set),
-      `shadowX`, `shadowY` (offset in px), `shadowBlur` (px, 0 or more).
+      `shadowX`, `shadowY` (offset in px), `shadowBlur` (px, 0 or more),
+      `showOn` (`all`, `first` or `last`: on a page whose text adds pages,
+      the layer shows on every page, the first or the last one only).
       Text gets the shadow on its letters, other layers one that follows
       their shape.
     - text: `color`, `fontSize`, `fontFamily`, `fontWeight`, `italic`,
@@ -129,7 +222,9 @@ info:
       it fits its box instead of being cut off; never larger than `fontSize`;
       ignored on layers that grow with their text), `minFontSize` (the
       smallest size `shrinkToFit` may use, in px, greater than 0; default 40%
-      of `fontSize`, at least 8), `backgroundColor` (fills the text's box),
+      of `fontSize`, at least 8), `addPagesToFit` (boolean: text that
+      doesn't fit goes on over new pages, see "Long text and extra pages";
+      it wins over `shrinkToFit`), `backgroundColor` (fills the text's box),
       `verticalAlign` (`top`, `middle` or `bottom` in its box),
       `direction` (`auto`, `rtl` or `ltr`: the reading direction; `auto`,
       the default, takes each line's from its first letter, so Hebrew and
@@ -171,9 +266,19 @@ info:
     - video: `fit` (`contain` or `cover`), `startAt` (seconds into the
       clip, 0 or more), `loop` (boolean), `volume` (the clip's sound, 0–1;
       0, silent, is the default), `opacity`, `borderRadius`
-    - text, image, qr and video layers also take a border, drawn inside the
-      box: `borderWidth` (px, 0 or more; 0 is none), `borderColor`,
-      `borderStyle` (`solid`, `dashed` or `dotted`)
+    - table: `color`, `fontSize`, `fontFamily`, `fontWeight`, `lineHeight`
+      (the rows' text), `showHeader`, `repeatHeader` (booleans: the heading
+      row, and whether it repeats on pages the table adds), `headerColor`,
+      `headerBackground`, `headerFontSize`, `headerFontWeight`,
+      `headerTextTransform` (`none` or `uppercase`), `headerLetterSpacing`,
+      `headerLineWidth`, `headerLineColor` (the line under the heading row),
+      `paddingX`, `paddingY` (space inside each cell, px, 0 or more),
+      `lineWidth`, `lineColor` (the line under each row), `stripeColor`
+      (every other row), `backgroundColor`, `groupBackground`,
+      `addPagesToFit` (boolean: rows that don't fit go on over new pages)
+    - text, image, qr, video and table layers also take a border, drawn
+      inside the box: `borderWidth` (px, 0 or more; 0 is none),
+      `borderColor`, `borderStyle` (`solid`, `dashed` or `dotted`)
 
     A video layer's plain value replaces its clip URL. A video's sound is
     every track and clip mixed together: the template's audio track under
@@ -627,7 +732,8 @@ paths:
           `503 VIDEO_UNAVAILABLE`: nothing is queued or charged.
 
         Use `response.includePages` to render only some pages; at most 20
-        pages can be rendered per request.
+        pages can be rendered per request, pages added by long text
+        included.
 
         **Smart Resize.** `response.size` renders every page at another
         size: a size saved on the template (its id), a size name such as
@@ -4454,11 +4560,13 @@ components:
           description: The modification key, e.g. `title`.
         type:
           type: string
-          enum: [text, image, qr, shape, video, audio, subtitles, variable]
+          enum: [text, image, qr, shape, video, table, audio, subtitles, variable]
           description: |
             What the value sets: `text` → the layer's text, `image` → the
             image URL, `qr` → the encoded value, `shape` → the fill colour,
-            `video` → the video clip URL, `audio` → the template's audio
+            `video` → the video clip URL, `table` → the table's rows (a
+            list of row objects, or text with one row per line; `example`
+            is its sample rows as text), `audio` → the template's audio
             track URL (listed when the template has one; it plays across
             every page), `subtitles` → the video's subtitles (listed when
             the template has some; `example` is the first cue's text),
@@ -4470,6 +4578,28 @@ components:
         example:
           type: string
           description: The value currently in the template.
+        columns:
+          type: array
+          description: A table's columns, in order; their keys are what its rows take.
+          items:
+            type: object
+            required: [key, title]
+            properties:
+              key: { type: string, description: 'The key in a row object, e.g. `qty`.' }
+              title: { type: string, description: The heading row's text. }
+              type:
+                type: string
+                enum: [image, qr]
+                description: 'Set for a column of pictures (its cells take an image URL) or QR codes (the value to encode). Absent: text.'
+        rows:
+          type: array
+          description: A table's sample rows, as a request sends them (an object per row keyed by column; `_row` and `_indent` where set).
+          items:
+            type: object
+            additionalProperties:
+              oneOf:
+                - { type: string }
+                - { type: integer }
         prompt:
           type: string
           description: |
@@ -4692,8 +4822,8 @@ components:
         20,000 characters; `subtitles` up to 500,000, a whole SRT or WebVTT
         file); numbers and booleans are accepted for numeric and boolean
         style properties; `null` clears the value. `subtitles` also takes
-        an array of cues.
-      oneOf:
+        an array of cues, and a table layer's key a list of rows.
+      anyOf:
         - type: string
           maxLength: 500000
         - type: number
@@ -4703,6 +4833,26 @@ components:
           maxItems: 5000
           description: '`subtitles` only: the cues, in seconds on the video''s timeline.'
           items: { $ref: '#/components/schemas/SubtitleCue' }
+        - type: array
+          maxItems: 500
+          description: 'A table layer''s key: its rows. Each row is an object keyed by column (with `_row`: `group` or `subtotal`, and `_indent`: 1–3, where wanted), a list of cells in column order, or a line of text with cells split by `|`. See "Tables".'
+          items:
+            oneOf:
+              - type: object
+                additionalProperties:
+                  oneOf:
+                    - { type: string, maxLength: 2000 }
+                    - { type: number }
+                    - { type: boolean }
+                    - { type: 'null' }
+              - type: array
+                items:
+                  oneOf:
+                    - { type: string, maxLength: 2000 }
+                    - { type: number }
+                    - { type: boolean }
+                    - { type: 'null' }
+              - { type: string }
 
     BackgroundRemoval:
       type: object
@@ -5322,7 +5472,7 @@ components:
         pages:
           type: array
           items: { type: integer, minimum: 1 }
-          description: The template pages that were rendered (for a video, the scenes in order).
+          description: The template pages that were rendered (for a video, the scenes in order). When long text added pages, the pages made, numbered 1, 2, 3….
         credits:
           type: integer
           description: Credits charged (1 per image or PDF page; 1 per second of video output, rounded up; with `sizes`, 1 per page per size).
@@ -6777,8 +6927,9 @@ components:
         The request body or query was invalid: a malformed body, a page
         that doesn't exist (`includePages` or a `pageN@` key), a style
         property the layer type doesn't support, a non-numeric value for a
-        numeric property, more than 20 pages, or a video longer than the
-        plan allows (30 seconds on Free, 60 on paid plans).
+        numeric property, more than 20 pages (pages added by long text
+        included), or a video longer than the plan allows (30 seconds on
+        Free, 60 on paid plans).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
