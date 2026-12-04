@@ -82,7 +82,8 @@ for p in detail["parameters"]:
 Modification keys: `title` sets every layer (and `{{title}}` placeholder)
 with that key, `page2@title` only on page 2, `title.color` overrides a style
 property, `page2@title.color` both. See the API reference for the full list
-(`fontSize`, `hidden`, `fill`, `audio`, `audio.volume`, `subtitles`, …).
+(`fontSize`, `hidden`, `fill`, `audio`, `audio.volume`, `subtitles`,
+`voiceover`, …).
 
 ### Design a template with AI
 
@@ -242,6 +243,10 @@ r["data"]["content"], r["data"]["durations"]   # one URL and one length per page
 
 # Subtitles made from the video's own sound, word by word (AI credits: 1 per minute).
 client.render("tpl_id", {"subtitles": "auto"}, response={"format": "mp4"})
+
+# A template's voiceover script says this render's values ({{price}}), in another
+# voice here. "voiceover" sends new words: a paragraph per page.
+client.render("tpl_id", {"price": "$29", "voiceover.voice": "Puck"}, response={"format": "mp4"})
 ```
 
 A failed job raises `RenderJobFailedError` (`.code`, `.message`, `.job`;

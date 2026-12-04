@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+
+- `TemplateParameter` has the type `voiceover`: a video template's voiceover
+  script, which each render fills with its values. `voiceover` replaces the
+  script for one render (`None`: no voice); `voiceover.voice` and
+  `voiceover.speed` change the voice and its speed.
+
 ## 0.1.3
 
 - Tables: a modification value can be a list of rows for a table key

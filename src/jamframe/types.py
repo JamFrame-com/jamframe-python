@@ -74,7 +74,7 @@ ResultFormat = Literal["png", "jpeg", "webp", "pdf", "mp4", "webm", "gif"]
 
 DesignSource = Literal["workspace", "library"]
 Orientation = Literal["landscape", "portrait", "square"]
-ParameterType = Literal["text", "image", "qr", "shape", "video", "table", "audio", "subtitles", "variable"]
+ParameterType = Literal["text", "image", "qr", "shape", "video", "table", "audio", "subtitles", "variable", "voiceover"]
 RenderJobStatus = Literal["queued", "running", "succeeded", "failed", "canceled"]
 """``succeeded``, ``failed`` and ``canceled`` are final. ``canceled``: canceled before it
 started (:meth:`RenderJobs.cancel`); nothing was rendered or charged."""

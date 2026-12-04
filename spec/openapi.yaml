@@ -148,6 +148,13 @@ info:
     ("£1,200.50") counts as a number. Until every variable a formula reads
     has a value, the text shows the formula as written.
 
+    `sum(items, "amount")` adds up a table's column over all its rows, on
+    every page (group headings and subtotal rows left out), so a template
+    can work out its own totals:
+    `{{ currency(sum(items, "amount") * 1.2, currency) }}`. A text layer
+    with a key whose sample text is such a formula is worked out unless
+    you send its key: a `total` you send is shown as sent.
+
     In the editor a table grows with its rows (layers set to move with it
     stay right below it), keeps a fixed box (rows that don't fit whole are
     left out), or adds pages, like long text: an image or PDF render copies
@@ -197,8 +204,9 @@ info:
     | `page.backgroundImage` | The page's background picture (a URL, like an image layer's), drawn over the colour; `null` or `""` removes it. |
     | `page2@page.backgroundColor` | The same, on page 2 only. |
 
-    `page`, `audio` and `subtitles` are kept for the page, the audio track and
-    the subtitles: they never reach a layer, whatever its key.
+    `page`, `audio`, `subtitles` and `voiceover` are kept for the page, the
+    audio track, the subtitles and the voiceover: they never reach a layer,
+    whatever its key.
 
     Layers set in the editor to move with another layer (Auto layout) do:
     hiding a layer, giving it longer text, emptying its text or moving it
@@ -294,12 +302,47 @@ info:
     | `page2@audio` | Page 2's own track (a voiceover for that page, for example): it plays from the page's start while the page is on screen, over the template's track. Adds one at full volume, or replaces it; `null` removes it. Also `page2@audio.volume` and `page2@audio.loop`. |
     | `clip.volume` | A video layer's sound, from 0 (silent) to 1. |
 
+    A voiceover that changes with each render: a video template can keep a
+    voiceover script with `{{keys}}` (made in the editor's Voiceover dialog,
+    "Change with each render"). Each MP4 or WebM render fills the keys with
+    its values (the same rules as AI prompts: a `{{placeholder}}` value, then
+    the text of the layer with that key), speaks one paragraph per page and
+    plays it over the music, turned down while the voice speaks. A page too
+    short for its line grows to fit, within your plan's video length (the
+    render's `duration` and credits follow); with `response.length`, `from`
+    or `to`, or when the template keeps its page lengths, the line is sped
+    up (to 1.5× at most), then cut, with a warning. Speech uses AI credits:
+    1 per 500 characters of the render's lines, charged only when the render
+    succeeds; lines spoken before (the same words, voice and speed) are
+    reused for 30 days at no cost. A GIF has no sound, and a still image no
+    voice.
+
+    | Key | Effect |
+    | --- | --- |
+    | `voiceover` | Replaces the script for this render (any video template, also one without a script: voice Kore, 1.0×): one paragraph per page, a blank line between them; a paragraph that is only `-` leaves its page silent, and a single paragraph is spoken over the whole video. Its `{{keys}}` are filled from the same request, at most 5000 characters once filled. `null` or `""`: no voice. |
+    | `voiceover.voice` | Another voice for this render (`Kore`, `Puck`, `Charon`, …): an unknown voice is a `400` that lists them. |
+    | `voiceover.speed` | Another speed for this render, from 0.5 to 2. |
+
+    An `audio` URL in the request wins over the script: that file is the
+    whole soundtrack, and no voice is made or charged. `page2@audio` with a
+    URL plays that file on page 2 instead of its line. A speech failure
+    fails the render (nothing is charged) or, with `ai.onError:
+    "fallback"`, plays the template's saved sample voice. Signed and dynamic
+    URLs and template forms never make a voice: they play the saved sample
+    (the `voiceover` keys are unknown keys there). A template whose
+    voiceover has captions on ("Captions follow the voice") also captions
+    each new voice (the voice alone), with the script's exact words and
+    the voice's timing, in its caption style (1 AI credit per minute);
+    `subtitles` in the request wins (`null`: no captions), and with
+    `ai.onError: "fallback"` a render that can't pay for them keeps the
+    template's captions.
+
     Subtitles burned into a video are the template's subtitle track:
 
     | Key | Effect |
     | --- | --- |
     | `subtitles` | Replaces the cues: SRT or WebVTT text (up to 500 kB), a cue array `[{ "start": 1, "end": 3.2, "text": "…" }]` (seconds on the video's timeline, up to 5000 cues; each may have `words`, one `{ "start", "end" }` per word of its text, for word timing; `words` that don't match the text are ignored), or the `https` URL of an `.srt` / `.vtt` file (at most 1 MB). Styling tags are stripped. `null` or `""` removes them. |
-    | `subtitles: "auto"` | Makes the subtitles during the render from what the video says: its whole soundtrack (tracks and clips) is transcribed, with each word's timing. Uses AI credits (1 per minute of sound, rounded up; only the part rendered is transcribed), charged only when the render succeeds. A video without sound is a `400`. |
+    | `subtitles: "auto"` | Makes the subtitles during the render from what the video says: its whole soundtrack (tracks and clips) is transcribed, with each word's timing; a voiceover's words come from its script. Uses AI credits (1 per minute of sound, rounded up; only the part rendered is transcribed), charged only when the render succeeds. A video without sound is a `400`. |
     | `subtitles` (an audio or video URL) | The same from a recording (a URL ending in `.mp3`, `.m4a`, `.wav`, `.ogg`, `.aac`, `.flac`, `.mp4`, `.mov`, `.webm`, `.m4v` or `.mkv`, up to 100 MB): its start is the video's start. |
     | `subtitles.language` | The language spoken, for `"auto"` or a recording (ISO 639-1, e.g. `en`); detected when left out. |
     | `subtitles.style.<field>` | Restyles them: `fontFamily`, `fontWeight`, `fontSize`, `italic`, `lineHeight`, `textTransform` (`none`, `uppercase`), `color`, `background` (`""` for no box), `boxPadding`, `boxRadius`, `outlineColor`, `outlineWidth`, `shadowColor`, `shadowBlur`, `shadowX`, `shadowY` (a drop shadow, px), `position` (`bottom`, `middle`, `top`), `margin`, `maxWidth` (0.2–1 of the width), `maxLines` (1–3), `align`, `highlight` (`none`, `word`: the word being spoken takes `highlightColor`), `highlightColor`, `highlightBox` (a box behind the spoken word; `""` for none), `show` (`cue`: all at once; `words`: each word appears as it is spoken; `letters`: typed on, letter by letter), `maxWords` (1–12: show the cue a few words at a time, each group while it is spoken; 0 for the whole cue). Words still to come keep their place, so the lines don't move. Word timing comes from the cue's `words` (automatic subtitles have them), else the cue's time is shared out by word length. |
@@ -973,6 +1016,25 @@ paths:
                     subtitles.style.highlightBox: '#FDE047'
                   response:
                     format: webm
+              voiceover:
+                summary: A video whose voiceover says this render's price, in another voice
+                value:
+                  templateId: clx8m2k3p0004abcd1234efgh
+                  modifications:
+                    product: Glow Serum
+                    price: $29
+                    voiceover.voice: Puck
+                  response:
+                    format: mp4
+              voiceoverScript:
+                summary: A new voiceover script for this render, a paragraph per page
+                value:
+                  templateId: clx8m2k3p0004abcd1234efgh
+                  modifications:
+                    price: $29
+                    voiceover: "Big news from {{brand}}!\n\nOnly {{price}} this week.\n\n-\n\nShop now."
+                  response:
+                    format: mp4
               videoPart:
                 summary: The first 15 seconds of a video, fitted to 30 s, at 24 fps
                 value:
@@ -4560,7 +4622,7 @@ components:
           description: The modification key, e.g. `title`.
         type:
           type: string
-          enum: [text, image, qr, shape, video, table, audio, subtitles, variable]
+          enum: [text, image, qr, shape, video, table, audio, subtitles, variable, voiceover]
           description: |
             What the value sets: `text` → the layer's text, `image` → the
             image URL, `qr` → the encoded value, `shape` → the fill colour,
@@ -4570,7 +4632,10 @@ components:
             track URL (listed when the template has one; it plays across
             every page), `subtitles` → the video's subtitles (listed when
             the template has some; `example` is the first cue's text),
-            `variable` → a `{{placeholder}}` inside text.
+            `variable` → a `{{placeholder}}` inside text (or only in the
+            voiceover script), `voiceover` → the voiceover script, listed
+            when the template has one (`example` is the script; send it
+            only to replace it: the values already fill it).
         pages:
           type: array
           items: { type: integer, minimum: 1 }
@@ -5484,7 +5549,7 @@ components:
           description: Server-side render time in milliseconds.
         duration:
           type: number
-          description: Videos only. The video's length in seconds (its frames at 30 fps; each scene transition overlaps two scenes and shortens it). With `splitPages`, all the videos together.
+          description: Videos only. The video's length in seconds (its frames at 30 fps; each scene transition overlaps two scenes and shortens it; pages that grew to fit a voiceover line count). With `splitPages`, all the videos together.
         durations:
           type: array
           items: { type: number }
@@ -5499,10 +5564,10 @@ components:
           type: integer
           minimum: 0
           description: |
-            Templates with AI layers, `translate`, or automatic subtitles
-            (`subtitles: "auto"`): AI credits charged for this render (once
-            for every size, page and frame), 0 when every result came from
-            the cache. Omitted for renders without AI.
+            Templates with AI layers, `translate`, automatic subtitles
+            (`subtitles: "auto"`) or a voiceover: AI credits charged for this
+            render (once for every size, page and frame), 0 when every
+            result came from the cache. Omitted for renders without AI.
         permanentUrls:
           type: array
           items: { type: string, format: uri }
