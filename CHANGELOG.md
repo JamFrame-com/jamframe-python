@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- Posting credits: `SocialPostTarget["credits"]` is what each account's post
+  spent (`None` before it goes out, or when a failed or canceled post gave
+  them back), and `SocialTargetIssues["credits"]` is what it will spend.
+
 ## 0.1.4
 
 - `TemplateParameter` has the type `voiceover`: a video template's voiceover

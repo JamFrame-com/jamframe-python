@@ -386,7 +386,9 @@ client.workflows.update("wf_id", status="active")   # turns on its schedule or t
 ## Social posts
 
 Accounts are connected in the app, which shows the networks you can
-connect. Posting costs no credits; a template render costs the usual credits.
+connect. Each account a post goes to spends posting credits, a monthly pool
+apart from render credits (`targets[].credits` says what each spent); a
+template render costs the usual render credits.
 
 ```python
 accounts = client.social.accounts.list()

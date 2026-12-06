@@ -668,8 +668,10 @@ tags:
       Bluesky, and Buffer channels): render a
       template and post it in one call, or post an earlier render or media
       URLs; now, scheduled in a time zone, or as a draft. Accounts are
-      connected in the app. Posting costs no credits; renders cost the
-      usual credits.
+      connected in the app. Posting spends posting credits, a monthly
+      pool apart from render credits: 1 per account a post goes to, 10 on X,
+      50 on X when the text has a link (a failed post gets them back).
+      Renders cost the usual render credits. X is on paid plans only.
       Analytics (`/social/analytics/*`) reports how posts are doing:
       impressions, reach, likes, comments, shares, saves and clicks.
   - name: Workflows
@@ -2592,8 +2594,16 @@ paths:
         `queued` → `rendering` → `publishing` → `published` or `failed` on
         its own; one platform failing never blocks the others. Poll
         `GET /social/posts/{id}`, or subscribe to the `social.post.published`
-        and `social.post.failed` webhook events. Posting itself costs no
-        credits.
+        and `social.post.failed` webhook events.
+
+        Posting credits (a monthly pool apart from render credits): each
+        account spends 1 as its post goes out, X spends 10, or 50 when the
+        text has a link (`targets[].credits`). An account whose post fails
+        or is canceled gets them back. A post going out now needs enough
+        credits for every account up front, or it is refused (402
+        `PLAN_LIMIT_EXCEEDED`, `detail.limitKey: postCreditsPerMonth`); a
+        scheduled post that finds them used up fails that account with
+        `quota_exceeded`. X is on paid plans only (`plan_limit`).
       requestBody:
         required: true
         content:
@@ -2655,6 +2665,7 @@ paths:
                     - accountId: clx9a1b2c0001abcd1234efgh
                       platform: instagram
                       accountName: Acme
+                      credits: 1
                       errors:
                         - level: error
                           code: image_format
@@ -2762,6 +2773,7 @@ paths:
                       attempts: 0
                       nextAttemptAt: null
                       publishedAt: '2026-11-09T12:00:07.000Z'
+                      credits: 1
                     - id: clx9t0a1b0002abcd1234efgh
                       accountId: clx9a1b2c0002abcd1234efgh
                       platform: x
@@ -2775,6 +2787,7 @@ paths:
                       attempts: 0
                       nextAttemptAt: null
                       publishedAt: null
+                      credits: null
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -5088,7 +5101,10 @@ components:
             and AI layers) into `lang` with AI, in one call per render.
             `{{placeholders}}`, links, e-mail addresses, @handles, #hashtags
             and numbers are kept as they are. Cached per text and language:
-            a repeat costs no AI credits. Needs `lang`.
+            a repeat costs no AI credits. Needs `lang`. A video's voiceover
+            lines are translated the same way, then spoken in that language
+            (renders that play the template's saved sample can't translate
+            it).
         lang:
           type: string
           minLength: 2
@@ -6426,6 +6442,9 @@ components:
         attempts: { type: integer, description: Transient failures so far. }
         nextAttemptAt: { type: [string, 'null'], format: date-time }
         publishedAt: { type: [string, 'null'], format: date-time }
+        credits:
+          type: [integer, 'null']
+          description: Posting credits this account's post spent (1, or 10 on X, 50 on X with a link); `null` before it starts, or when they were given back because it failed or was canceled.
 
     SocialPost:
       type: object
@@ -6460,11 +6479,12 @@ components:
 
     SocialTargetIssues:
       type: object
-      required: [accountId, platform, accountName, errors, warnings]
+      required: [accountId, platform, accountName, credits, errors, warnings]
       properties:
         accountId: { type: string }
         platform: { $ref: '#/components/schemas/SocialPlatform' }
         accountName: { type: string }
+        credits: { type: integer, description: Posting credits this account's post will spend. }
         errors:
           type: array
           items: { $ref: '#/components/schemas/SocialIssue' }

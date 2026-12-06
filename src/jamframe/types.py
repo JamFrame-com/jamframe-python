@@ -966,6 +966,8 @@ class SocialPostTarget(_SocialPostTargetRequired, total=False):
     error: Optional[SocialTargetError]
     nextAttemptAt: Optional[str]
     publishedAt: Optional[str]
+    #: Posting credits this account's post spent; None before it goes out, or when they were given back (it failed or was canceled).
+    credits: Optional[int]
 
 
 class _SocialPostRequired(TypedDict):
@@ -1001,6 +1003,8 @@ class SocialTargetIssues(TypedDict):
     accountId: str
     platform: SocialPlatform
     accountName: str
+    #: Posting credits this account's post will spend.
+    credits: int
     errors: List[SocialIssue]
     warnings: List[SocialIssue]
 
