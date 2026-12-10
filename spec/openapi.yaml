@@ -127,7 +127,8 @@ info:
 
     At most 500 rows and 2,000 characters a cell; more, or a row that isn't
     an object, a list or a line of text, is a `400`. `null` or `""` empties
-    the table. Only a table (and `subtitles`) takes a list.
+    the table. Only a table or a repeating group (and `subtitles`) takes a
+    list.
 
     A column may hold pictures (its cells take an image URL; `columns` in
     `GET /designs/{id}` gives it `"type": "image"`) or QR codes (its cells
@@ -136,6 +137,36 @@ info:
     the render goes ahead. A column may also be worked out by a formula set
     in the editor (see "Formulas"), such as an amount from `qty * price`:
     send the values it reads.
+
+    ## Repeating groups
+
+    A group of layers can repeat once per item of a list: a product card, a
+    team member, an address label. The group is the design of one item; its
+    texts read the item's fields as `{{ row.name }}` (formulas too:
+    `{{ currency(row.price, "GBP") }}`), a picture, QR code, shape or video
+    can take its picture, value or colour from a field, and
+    `{{ row._number }}` is the item's number (1, 2, 3 …, on across pages).
+    The items go one under another, or side by side with a set number per
+    row; every item is the size of the group.
+
+    The group's key takes the items as a table's key takes rows: a list of
+    objects keyed by field
+    (`"products": [{ "name": "Boston fern", "price": 12, "photo": "https://…" }]`,
+    keys in any case), or the same text form (fields split by `|` in the
+    order `columns` lists them). `GET /designs/{id}` lists it as a
+    parameter of type `table` with `"repeat": true`: its fields are the
+    `columns`, its sample items the `rows`. Keys that match no field are
+    left out and named in `warnings`; a missing field is empty. Group
+    headings, subtotals and indents are for tables only (a `400`). An empty
+    list draws no item, and layers set to move with the group move up.
+    `sum(products, "price")` adds up a field over every item.
+
+    At most 500 items, and at most 3,000 layers drawn on one page (items ×
+    the group's layers); more is a `400`. Like a table, the group grows with
+    its items (layers set to move with it stay right under the last row),
+    keeps a fixed area (rows of items that don't fit are left out), or adds
+    pages: rows of items never split, layers set to show on the last page
+    only sit under the last row there, and each page costs a credit.
 
     ## Formulas
 
@@ -266,7 +297,10 @@ info:
       width and top + height at most 1). A crop is kept when you send a new
       picture: one of the same aspect is framed the same; another aspect is
       placed by `fit` (`cover` fills the box around the crop's centre,
-      `contain` shows the whole cropped part)
+      `contain` shows the whole cropped part). `autoCrop` (boolean): crop
+      this render's picture around its faces and main subject instead, for
+      the layer's box (a layer can also have it on in the template; a crop
+      you send yourself wins; nothing found centres the picture). Free
     - shape: `fill`, `stroke`, `strokeWidth`, `cornerRadius` (rectangles:
       corner radius in px, 0 or more, capped at half the shorter side),
       `strokeStyle` (`solid`, `dashed` or `dotted`)
@@ -283,7 +317,9 @@ info:
       `paddingX`, `paddingY` (space inside each cell, px, 0 or more),
       `lineWidth`, `lineColor` (the line under each row), `stripeColor`
       (every other row), `backgroundColor`, `groupBackground`,
-      `addPagesToFit` (boolean: rows that don't fit go on over new pages)
+      `addPagesToFit` (boolean: rows that don't fit go on over new pages),
+      `laterPagesY` (px, 0 or more: with `addPagesToFit`, the table's top
+      from page 2 on; its bottom stays, so moving it up fits more rows)
     - text, image, qr, video and table layers also take a border, drawn
       inside the box: `borderWidth` (px, 0 or more; 0 is none),
       `borderColor`, `borderStyle` (`solid`, `dashed` or `dotted`)
@@ -4641,7 +4677,8 @@ components:
             image URL, `qr` → the encoded value, `shape` → the fill colour,
             `video` → the video clip URL, `table` → the table's rows (a
             list of row objects, or text with one row per line; `example`
-            is its sample rows as text), `audio` → the template's audio
+            is its sample rows as text) or a repeating group's items
+            (`repeat` is then true), `audio` → the template's audio
             track URL (listed when the template has one; it plays across
             every page), `subtitles` → the video's subtitles (listed when
             the template has some; `example` is the first cue's text),
@@ -4658,7 +4695,7 @@ components:
           description: The value currently in the template.
         columns:
           type: array
-          description: A table's columns, in order; their keys are what its rows take.
+          description: A table's columns, in order; their keys are what its rows take. A repeating group's fields.
           items:
             type: object
             required: [key, title]
@@ -4671,13 +4708,16 @@ components:
                 description: 'Set for a column of pictures (its cells take an image URL) or QR codes (the value to encode). Absent: text.'
         rows:
           type: array
-          description: A table's sample rows, as a request sends them (an object per row keyed by column; `_row` and `_indent` where set).
+          description: A table's sample rows, as a request sends them (an object per row keyed by column; `_row` and `_indent` where set). A repeating group's sample items.
           items:
             type: object
             additionalProperties:
               oneOf:
                 - { type: string }
                 - { type: integer }
+        repeat:
+          type: boolean
+          description: 'A repeating group, listed as a table: it draws its layers once per item of the list (see "Repeating groups"). Absent for a table.'
         prompt:
           type: string
           description: |
@@ -4900,7 +4940,8 @@ components:
         20,000 characters; `subtitles` up to 500,000, a whole SRT or WebVTT
         file); numbers and booleans are accepted for numeric and boolean
         style properties; `null` clears the value. `subtitles` also takes
-        an array of cues, and a table layer's key a list of rows.
+        an array of cues, a table layer's key a list of rows, and a
+        repeating group's key a list of items.
       anyOf:
         - type: string
           maxLength: 500000
@@ -4913,7 +4954,7 @@ components:
           items: { $ref: '#/components/schemas/SubtitleCue' }
         - type: array
           maxItems: 500
-          description: 'A table layer''s key: its rows. Each row is an object keyed by column (with `_row`: `group` or `subtotal`, and `_indent`: 1–3, where wanted), a list of cells in column order, or a line of text with cells split by `|`. See "Tables".'
+          description: 'A table layer''s key: its rows. Each row is an object keyed by column (with `_row`: `group` or `subtotal`, and `_indent`: 1–3, where wanted), a list of cells in column order, or a line of text with cells split by `|`. See "Tables". A repeating group''s key: its items, each an object keyed by field (see "Repeating groups").'
           items:
             oneOf:
               - type: object
@@ -6197,10 +6238,10 @@ components:
 
     SocialPlatform:
       type: string
-      enum: [instagram, facebook, linkedin, linkedin_page, x, tiktok, youtube, pinterest, bluesky, buffer]
+      enum: [instagram, facebook, linkedin, linkedin_page, x, tiktok, youtube, pinterest, bluesky, threads, buffer]
       description: |
         `linkedin` is a personal profile, `linkedin_page` a company page,
-        `facebook` a Page. `pinterest` posts Pins to a board. `buffer` is a channel of a connected Buffer
+        `facebook` a Page. `pinterest` posts Pins to a board. `threads` is a Threads profile. `buffer` is a channel of a connected Buffer
         account (docs/buffer.md); the post goes into its Buffer queue.
 
     SocialAccount:
@@ -6289,6 +6330,7 @@ components:
             youtube: { type: string }
             pinterest: { type: string }
             bluesky: { type: string }
+            threads: { type: string }
             buffer: { type: string }
         options:
           type: object
@@ -6364,6 +6406,18 @@ components:
               description: Captions are limited to 300 graphemes; up to 4 images (2 MB each) or 1 video.
               properties:
                 altText: { type: string, maxLength: 2000, description: Alt text for the images or the video. }
+            threads:
+              type: object
+              additionalProperties: false
+              description: Captions are limited to 500 characters and 5 different links; one image or video, or a carousel of 2 to 20 (images and videos mixed).
+              properties:
+                altText: { type: string, maxLength: 1000, description: Alt text for the images or the video. }
+                replyControl:
+                  type: string
+                  enum: [everyone, accounts_you_follow, followers_only, mentioned_only]
+                  description: "Who can reply (default: everyone)."
+                topicTag: { type: string, minLength: 1, maxLength: 50, description: "The post's one topic, without # (no \".\" or \"&\"). Default: the caption's first #tag." }
+                aiGenerated: { type: boolean, description: Labels the post as made with AI. }
             buffer:
               type: object
               additionalProperties: false

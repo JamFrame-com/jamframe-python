@@ -83,7 +83,8 @@ Modification keys: `title` sets every layer (and `{{title}}` placeholder)
 with that key, `page2@title` only on page 2, `title.color` overrides a style
 property, `page2@title.color` both. See the API reference for the full list
 (`fontSize`, `hidden`, `fill`, `audio`, `audio.volume`, `subtitles`,
-`voiceover`, …).
+`voiceover`, …). `"photo.autoCrop": True` crops this render's picture around
+its faces and main subject (free).
 
 ### Design a template with AI
 
@@ -184,6 +185,24 @@ client.render(
 
 `"_row": "group"` makes a heading across the table, `"_row": "subtotal"` a bold
 row with a line above, and `"_indent"` (1 to 3) moves a row in. At most 500 rows.
+
+A repeating group (a product card, a team member, an address label) draws its
+layers once per item. Its key takes the items like a table's key takes rows, a
+dict per item keyed by field (`{{ row.name }}` in the group's texts).
+`client.designs.get(id)` lists it as a `table` parameter with `"repeat": True`.
+
+```python
+client.render(
+    "tpl_id",
+    {
+        "products": [
+            {"name": "Boston fern", "price": 12, "photo": "https://example.com/fern.jpg"},
+            {"name": "Snake plant", "price": 18, "photo": "https://example.com/snake.jpg"},
+        ],
+        "photo.autoCrop": True,
+    },
+)
+```
 
 ### The file itself
 
@@ -402,7 +421,7 @@ created = client.social.posts.create(
     caption="Spring sale starts today #sale",
     scheduled_at="2026-11-10T09:00",
     timezone="Europe/Paris",
-    # options={"pinterest": {"boardId": "…"}, "tiktok": {"draft": True}, "buffer": {"mode": "next"}},
+    # options={"pinterest": {"boardId": "…"}, "threads": {"replyControl": "followers_only"}, "tiktok": {"draft": True}, "buffer": {"mode": "next"}},
 )
 post = created["post"]          # created["checks"]: per-account warnings
 

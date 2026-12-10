@@ -80,11 +80,11 @@ RenderJobStatus = Literal["queued", "running", "succeeded", "failed", "canceled"
 started (:meth:`RenderJobs.cancel`); nothing was rendered or charged."""
 RenderSource = Literal["api", "editor", "signed-url", "dynamic-url", "form", "workflow", "shopify", "webflow"]
 SocialPlatform = Literal[
-    "instagram", "facebook", "linkedin", "linkedin_page", "x", "tiktok", "youtube", "pinterest", "bluesky", "buffer"
+    "instagram", "facebook", "linkedin", "linkedin_page", "x", "tiktok", "youtube", "pinterest", "bluesky", "threads", "buffer"
 ]
 """``linkedin`` is a profile, ``linkedin_page`` a company page, ``facebook`` a Page,
-``pinterest`` posts Pins to a board, ``buffer`` is a channel of a connected Buffer
-account (the post goes into its Buffer queue)."""
+``pinterest`` posts Pins to a board, ``threads`` is a Threads profile, ``buffer`` is a
+channel of a connected Buffer account (the post goes into its Buffer queue)."""
 CmykProfile = Literal[
     "fogra39",
     "fogra51",
@@ -213,11 +213,16 @@ class TemplateParameter(_TemplateParameterRequired, total=False):
 
     Tables: ``columns`` in order, and the sample ``rows`` as a request sends
     them (``_row`` and ``_indent`` where set).
+
+    ``repeat``: ``True`` for a repeating group, listed as a ``table``: it draws its
+    layers once per item of the list (``columns`` are its fields, ``rows`` its
+    sample items). Absent for a table.
     """
 
     prompt: str
     columns: List[TableColumnInfo]
     rows: List[Dict[str, Union[str, int]]]
+    repeat: bool
 
 
 class TemplateSize(TypedDict):
@@ -349,7 +354,9 @@ Modifications = Dict[str, ModificationValue]
 """Keys: ``title``, ``page2@title``, ``title.color``, ``page2@title.color``, ``audio``, ``subtitles`` …
 (``"subtitles": "auto"`` makes a video's subtitles from its own sound.) A table's key
 (``items``) takes its rows: a list of :data:`TableRow`, or text with one row per line and
-cells split by ``|``."""
+cells split by ``|``. A repeating group's key takes its items, a dict per item keyed by
+field. ``"photo.autoCrop": True`` crops this render's picture around its faces and main
+subject."""
 
 
 class CmykOptions(TypedDict, total=False):
@@ -873,6 +880,21 @@ class BlueskyPostOptions(TypedDict, total=False):
     altText: str
 
 
+class ThreadsPostOptions(TypedDict, total=False):
+    """Captions are limited to 500 characters and 5 different links; one image or video,
+    or a carousel of 2 to 20 (images and videos mixed).
+
+    ``replyControl``: who can reply (default ``everyone``). ``topicTag``: the post's one
+    topic, without ``#`` (no ``.`` or ``&``; default: the caption's first #tag).
+    ``aiGenerated``: labels the post as made with AI.
+    """
+
+    altText: str
+    replyControl: Literal["everyone", "accounts_you_follow", "followers_only", "mentioned_only"]
+    topicTag: str
+    aiGenerated: bool
+
+
 class BufferPostOptions(TypedDict, total=False):
     """``mode``: ``queue`` (default, the next free slot), ``next``, ``now`` or ``draft``."""
 
@@ -897,6 +919,7 @@ class SocialPostOptions(TypedDict, total=False):
     youtube: YouTubePostOptions
     pinterest: PinterestPostOptions
     bluesky: BlueskyPostOptions
+    threads: ThreadsPostOptions
     buffer: BufferPostOptions
 
 
@@ -1606,6 +1629,7 @@ __all__ = [
     "TableRow",
     "TemplateParameter",
     "TemplateSize",
+    "ThreadsPostOptions",
     "TikTokPostOptions",
     "TranscriptWord",
     "Transcription",
