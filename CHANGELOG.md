@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.7
+
+- Facebook first comment: `options["facebook"]["firstComment"]`
+  (`FacebookPostOptions`, up to 1,250 characters) is posted as the Page's
+  comment right after the post. It works only for Pages whose account has
+  `firstComment` `True`. If it can't be posted, the post still goes out, with a
+  warning.
+- `SocialAccount["firstComment"]`: whether posts to the account can have a first
+  comment. Always `True` for LinkedIn; for a Facebook Page, `True` when it was
+  connected with permission to comment.
+- Long text: `warnings` also says when a value is too long for its text box,
+  and about how many characters fit. `shrinkToFit` text that would still be cut
+  off now goes below `minFontSize`, down to 12 px. Both come from the API;
+  documented in the README.
+
 ## 0.1.6
 
 - Threads: `SocialPlatform` has `threads` (a Threads profile), with its

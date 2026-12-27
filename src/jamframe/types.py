@@ -580,7 +580,11 @@ class RenderResult(_RenderResultRequired, total=False):
 
 
 class RenderResponse(TypedDict):
-    """What :meth:`Client.render` returns. ``warnings`` is always a list (empty when none)."""
+    """What :meth:`Client.render` returns. ``warnings`` is always a list (empty when none).
+
+    ``warnings``: non-fatal problems, such as modification keys that matched
+    nothing or a value too long for its text box (with about how many characters fit).
+    """
 
     data: RenderResult
     warnings: List[str]
@@ -805,10 +809,18 @@ class _SocialAccountRequired(TypedDict):
 
 
 class SocialAccount(_SocialAccountRequired, total=False):
+    """A connected account.
+
+    ``firstComment``: posts to it can have a first comment
+    (``options.<platform>.firstComment``). Always ``True`` for LinkedIn; for a
+    Facebook Page, ``True`` when it was connected with permission to comment.
+    """
+
     username: Optional[str]
     avatarUrl: Optional[str]
     statusReason: Optional[str]
     reconnectBy: Optional[str]
+    firstComment: bool
     lastPostedAt: Optional[str]
 
 
@@ -828,10 +840,20 @@ class InstagramPostOptions(TypedDict, total=False):
 
 
 class FacebookPostOptions(TypedDict, total=False):
+    """``title``: video title (255 characters).
+
+    ``firstComment``: posted as the Page's comment right after the post (1,250
+    characters). Only for Pages whose account has ``firstComment`` ``True``. If it
+    can't be posted, the post still goes out, with a warning.
+    """
+
     title: str
+    firstComment: str
 
 
 class LinkedInPostOptions(TypedDict, total=False):
+    """``firstComment``: posted as a comment right after the post (1,250 characters)."""
+
     firstComment: str
     documentTitle: str
     visibility: Literal["PUBLIC", "CONNECTIONS"]

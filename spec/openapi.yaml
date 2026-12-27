@@ -260,8 +260,9 @@ info:
       `shrinkToFit` (boolean: shrink the text, letter spacing included, until
       it fits its box instead of being cut off; never larger than `fontSize`;
       ignored on layers that grow with their text), `minFontSize` (the
-      smallest size `shrinkToFit` may use, in px, greater than 0; default 40%
-      of `fontSize`, at least 8), `addPagesToFit` (boolean: text that
+      smallest size `shrinkToFit` should use, in px, greater than 0; default
+      40% of `fontSize`, at least 8; text that would still be cut off goes
+      smaller, down to 12 px, and `warnings` says so), `addPagesToFit` (boolean: text that
       doesn't fit goes on over new pages, see "Long text and extra pages";
       it wins over `shrinkToFit`), `backgroundColor` (fills the text's box),
       `verticalAlign` (`top`, `middle` or `bottom` in its box),
@@ -389,7 +390,9 @@ info:
     Numeric properties accept numbers or strings such as `"48px"`; boolean
     properties accept `true`/`false` (or `"true"`, `1`, `"1"`). `null`
     clears a value. Keys that match nothing in the template don't fail the
-    render: they come back in `warnings` so you can catch typos.
+    render: they come back in `warnings` so you can catch typos. So does a
+    value too long for its text box (cut off, or drawn below the layer's
+    `minFontSize`), with about how many characters fit.
 
     ### AI layers and translation
 
@@ -6266,6 +6269,9 @@ components:
           type: [string, 'null']
           format: date-time
           description: When the connection lapses unless reconnected (LinkedIn tokens last 60 days).
+        firstComment:
+          type: boolean
+          description: Posts to it can have a first comment (`options.<platform>.firstComment`). Always true for LinkedIn; for a Facebook Page, true when it was connected with permission to comment.
         createdAt: { type: string, format: date-time }
         lastPostedAt: { type: [string, 'null'], format: date-time }
 
@@ -6347,6 +6353,10 @@ components:
               additionalProperties: false
               properties:
                 title: { type: string, maxLength: 255, description: Video title. }
+                firstComment:
+                  type: string
+                  maxLength: 1250
+                  description: Posted as the Page's comment right after the post, for Pages whose account has `firstComment` true. A link here doesn't count toward Facebook's limit on link posts. If it can't be posted, the post still goes out, with a warning.
             linkedin: { $ref: '#/components/schemas/LinkedInPostOptions' }
             linkedin_page: { $ref: '#/components/schemas/LinkedInPostOptions' }
             x: { type: object, additionalProperties: false }

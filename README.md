@@ -38,7 +38,7 @@ result = client.render(
 )
 print(result["data"]["content"])        # the image URL
 print(result["data"]["credits"])        # 1
-print(result["warnings"])               # e.g. modification keys that matched nothing
+print(result["warnings"])               # e.g. keys that matched nothing, or a text too long for its box
 ```
 
 `Client()` with no arguments reads `JAMFRAME_API_KEY` and, if set,
@@ -84,7 +84,13 @@ with that key, `page2@title` only on page 2, `title.color` overrides a style
 property, `page2@title.color` both. See the API reference for the full list
 (`fontSize`, `hidden`, `fill`, `audio`, `audio.volume`, `subtitles`,
 `voiceover`, …). `"photo.autoCrop": True` crops this render's picture around
-its faces and main subject (free).
+its faces and main subject (free). Keys that match nothing come back in
+`warnings`.
+
+A value too long for its text box is also in `warnings`, with about how many
+characters fit. With `"title.shrinkToFit": True` the text shrinks to its
+`title.minFontSize`, and below that, down to 12 px, if it would still be cut
+off.
 
 ### Design a template with AI
 
@@ -430,6 +436,25 @@ client.social.posts.list(status="attention")      # failed or partly failed
 client.social.posts.cancel(post["id"])
 client.social.posts.retry(post["id"])             # or target_id="…" for one account
 ```
+
+A first comment goes up right after the post, for example with a link. LinkedIn
+accounts can always have one. A Facebook Page can only when its account's
+`firstComment` is `True` (it was connected with permission to comment), so
+check that first:
+
+```python
+page = next((a for a in accounts if a["platform"] == "facebook" and a.get("firstComment")), None)
+if page:
+    client.social.posts.create(
+        render_id="render_id",
+        accounts=[page["id"]],
+        caption="Spring sale starts today",
+        options={"facebook": {"firstComment": "Shop the sale: https://example.com/sale"}},  # or linkedin, linkedin_page
+    )
+```
+
+If the comment can't be posted, the post still goes out, with a warning in
+`targets[].warnings`.
 
 `create()` takes the API body as a dict, as keyword arguments, or both;
 `template_id`, `render_id`, `media_urls` and `scheduled_at` are accepted for
