@@ -684,7 +684,7 @@ tags:
       `503 CAPTCHA_UNAVAILABLE`). Limits per minute: 120 requests per IP;
       renders 10 per IP, 30 per form and 120 per workspace; uploads 20 per
       IP (100 an hour) and 30 per form (300 an hour). Errors are
-      `PublicFormError`. See docs/forms.md.
+      `PublicFormError`.
   - name: Designs
     description: |
       A **design** is a template authored in the JamFrame editor: one or
@@ -696,7 +696,7 @@ tags:
   - name: Figma import
     description: |
       Create templates from Figma frames: the endpoints behind the Figma
-      plugin (see `docs/todo-figma.md` in the repository). The one way to
+      plugin. The one way to
       create designs through the API; they are then rendered like any other.
       Both methods answer CORS for any origin (the plugin's iframe has a
       `null` origin; the credential is the bearer key, never a cookie).
@@ -724,8 +724,8 @@ tags:
       rows. Only `active` workflows fire on their own. Runs are
       asynchronous: start one, then poll it for each row's outcome. Plan
       limits apply to runs a month, workflows, steps per workflow, runs at
-      once and rows per run (402 `PLAN_LIMIT_EXCEEDED`). See
-      docs/workflows.md.
+      once and rows per run (402 `PLAN_LIMIT_EXCEEDED`). See the
+      [Workflows guide](https://jamframe.com/docs/workflows/).
   - name: AI
     description: |
       Whether AI features are available on this server (`live`, `mock` on a
@@ -4773,9 +4773,7 @@ components:
       description: |
         What the Figma plugin exports. Coordinates are px in the frame; a
         layer's box is unrotated and `rotation` turns it clockwise around
-        its centre. Layers are listed bottom to top. The complete schema is
-        `server/src/lib/figmaImport/format.ts`; the plugin's fixtures
-        (`integrations/figma-plugin/fixtures/*.json`) are full examples.
+        its centre. Layers are listed bottom to top.
       required: [format, version, frames, assets]
       properties:
         format: { type: string, enum: [figma-import] }
@@ -6245,7 +6243,7 @@ components:
       description: |
         `linkedin` is a personal profile, `linkedin_page` a company page,
         `facebook` a Page. `pinterest` posts Pins to a board. `threads` is a Threads profile. `buffer` is a channel of a connected Buffer
-        account (docs/buffer.md); the post goes into its Buffer queue.
+        account ([how to connect one](https://jamframe.com/docs/social/connect-accounts/#buffer)); the post goes into its Buffer queue.
 
     SocialAccount:
       type: object
@@ -6431,7 +6429,7 @@ components:
             buffer:
               type: object
               additionalProperties: false
-              description: Buffer channels (docs/buffer.md).
+              description: Options for Buffer channels.
               properties:
                 mode:
                   type: string
