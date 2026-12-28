@@ -454,8 +454,8 @@ info:
     `from` / `to`), and that's what's billed.
 
     How long a video can be depends on the plan: 30 seconds on Free, 60 on
-    Starter and Plus, 180 on Professional (with `splitPages`, all the videos
-    together). Long videos are rendered in chunks side
+    Starter, 120 on Plus, 180 on Professional (with `splitPages`, all the
+    videos together). Long videos are rendered in chunks side
     by side and can take longer than the 90 seconds a synchronous request
     waits, so send them with `"async": true` (or poll the job a synchronous
     request hands back).
@@ -810,7 +810,7 @@ paths:
           their scenes, so it can be less than the pages added up). With
           `response.splitPages`, one video per page: `content` is a list and
           `durations` each one's length. At most 30 seconds on Free, 60 on
-          Starter and Plus, 180 on Professional. With `response.subtitles`,
+          Starter, 120 on Plus, 180 on Professional. With `response.subtitles`,
           `subtitles` is the URL of the subtitle file. If video rendering is
           turned off, a video request is refused at once with
           `503 VIDEO_UNAVAILABLE`: nothing is queued or charged.
@@ -1284,8 +1284,8 @@ paths:
                 tooLong:
                   value:
                     error: VALIDATION_ERROR
-                    message: 'A video can be at most 60 seconds long on the free plan; the rendered pages add up to 70.5 seconds. Render fewer pages (includePages) or shorten them in the editor.'
-                    detail: { seconds: 70.5, max: 60, planCode: free }
+                    message: 'A video can be at most 30 seconds long on the free plan; the rendered pages add up to 70.5 seconds. Render fewer pages (includePages) or shorten them in the editor.'
+                    detail: { seconds: 70.5, max: 30, planCode: free }
                 badSubtitles:
                   value:
                     error: VALIDATION_ERROR
@@ -7076,7 +7076,7 @@ components:
         property the layer type doesn't support, a non-numeric value for a
         numeric property, more than 20 pages (pages added by long text
         included), or a video longer than the plan allows (30 seconds on
-        Free, 60 on paid plans).
+        Free, 60 on Starter, 120 on Plus, 180 on Professional).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ApiError' }
