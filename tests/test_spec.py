@@ -138,6 +138,7 @@ FIELDS = [
     ("AuthResult", T.AuthResult),
     ("Pagination", T.Pagination),
     ("Design", T.Design),
+    ("Design.folder", T.DesignFolder),
     ("DesignDetail", T.DesignDetail),
     ("TemplateParameter", T.TemplateParameter),
     ("TemplateParameter.columns", T.TableColumnInfo),

@@ -556,6 +556,29 @@ def test_designs_list_query(api: MockAPI, client: Client) -> None:
     assert dict(api.last.url.params) == {"source": "workspace"}
 
 
+def test_designs_in_one_folder(api: MockAPI, client: Client) -> None:
+    folder = {"id": "fld_1", "name": "Sunny Bakery"}
+    api.add(
+        "GET",
+        "/designs",
+        json_response(200, {"designs": [dict(DESIGN, folder=folder)], "pagination": PAGE_END}),
+        json_response(200, {"designs": [dict(DESIGN, id="a", folder=folder)], "pagination": {"nextCursor": "a", "hasMore": True}}),
+        json_response(200, {"designs": [dict(DESIGN, id="b", folder=folder)], "pagination": PAGE_END}),
+    )
+    page = client.designs.list(folder="Sunny Bakery", q="poster")
+    assert page["designs"][0].get("folder") == folder
+    assert dict(api.last.url.params) == {"source": "workspace", "q": "poster", "folder": "Sunny Bakery"}
+    assert [d["id"] for d in client.designs.iter(folder="fld_1")] == ["a", "b"]
+    assert [(r.url.params["folder"], r.url.params.get("cursor")) for r in api.requests[1:]] == [("fld_1", None), ("fld_1", "a")]
+
+
+def test_designs_folder_not_found(api: MockAPI, client: Client) -> None:
+    message = 'No folder "Bakery" in this workspace. Its folders: "Sunny Bakery".'
+    api.add("GET", "/designs", json_response(404, {"error": "NOT_FOUND", "message": message}))
+    with pytest.raises(NotFoundError, match='Its folders: "Sunny Bakery"'):
+        client.designs.list(folder="Bakery")
+
+
 def test_designs_iter_follows_cursors(api: MockAPI, client: Client) -> None:
     def page(ids: list[str], cursor: Any) -> httpx.Response:
         return json_response(

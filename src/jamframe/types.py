@@ -168,14 +168,14 @@ class AuthResult(_AuthResultRequired, total=False):
 # ---------------------------------------------------------------- designs
 
 
-class Design(TypedDict):
-    """A template summary. Also the ``data`` of ``design.*`` webhook events.
+class DesignFolder(TypedDict):
+    """A folder on the app's Templates page."""
 
-    ``pages`` is the page count (0 only for an unreadable template).
-    ``animated`` marks a video template (animated layers, a video layer, a
-    soundtrack, set page durations or transitions): render it as ``mp4``.
-    """
+    id: str
+    name: str
 
+
+class _DesignRequired(TypedDict):
     id: str
     name: str
     orientation: Orientation
@@ -183,6 +183,23 @@ class Design(TypedDict):
     animated: bool
     createdAt: str
     updatedAt: str
+
+
+class Design(_DesignRequired, total=False):
+    """A template summary. Also the ``data`` of ``design.*`` webhook events.
+
+    ``pages`` is the page count (0 only for an unreadable template).
+    ``animated`` marks a video template (animated layers, a video layer, a
+    soundtrack, set page durations or transitions): render it as ``mp4``.
+
+    ``folder`` is the folder it is in on the app's Templates page; ``None`` for
+    none, and for library templates. Only ``designs.list``, ``iter`` and ``get``
+    have it: webhook events and other answers leave it out, so read it with
+    ``design.get("folder")``. Moving a template to another folder doesn't
+    change ``updatedAt`` or send an event.
+    """
+
+    folder: Optional[DesignFolder]
 
 
 class _TemplateParameterRequired(TypedDict):
@@ -1576,6 +1593,7 @@ __all__ = [
     "DayRange",
     "Design",
     "DesignDetail",
+    "DesignFolder",
     "DesignGenerateAccepted",
     "DesignGenerateCallback",
     "DesignGenerateJob",

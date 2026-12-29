@@ -73,6 +73,11 @@ for design in client.designs.iter(source="library"):
 for design in client.designs.iter(source="library", q="reel"):
     print(design["name"], design["pages"], "video" if design["animated"] else "still")
 
+# One folder of the app's Templates page, by its name (ignoring case) or id. Your own templates only.
+# A template's folder is {"id": …, "name": …}, or None when it isn't in one.
+for design in client.designs.iter(folder="Sunny Bakery"):
+    print(design["name"], design.get("folder"))
+
 # What a template takes: parameters (keys for `modifications`), page count, saved sizes.
 detail = client.designs.get("clx8m2k3p0002abcd1234efgh")
 for p in detail["parameters"]:

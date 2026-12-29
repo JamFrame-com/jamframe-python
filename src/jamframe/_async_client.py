@@ -504,6 +504,7 @@ class AsyncDesigns(_AsyncResource):
         *,
         source: DesignSource = "workspace",
         q: Optional[str] = None,
+        folder: Optional[str] = None,
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
     ) -> DesignPage:
@@ -511,17 +512,28 @@ class AsyncDesigns(_AsyncResource):
 
         ``q`` keeps the designs whose name contains it, ignoring case (at most
         100 characters), for either ``source``.
+
+        ``folder`` keeps the designs in one folder of the app's Templates page,
+        by its name (ignoring case) or its id. It works only with the
+        workspace's own designs (``source="library"`` is a ``400``). A folder
+        that doesn't exist raises :class:`NotFoundError`, whose message names
+        the workspace's folders.
         """
-        params: Dict[str, Any] = {"source": source, "q": q, "cursor": cursor, "limit": limit}
+        params: Dict[str, Any] = {"source": source, "q": q, "folder": folder, "cursor": cursor, "limit": limit}
         return cast(DesignPage, (await self._client._request("GET", "/designs", params=params)).data)
 
     async def iter(
-        self, *, source: DesignSource = "workspace", q: Optional[str] = None, limit: Optional[int] = None
+        self,
+        *,
+        source: DesignSource = "workspace",
+        q: Optional[str] = None,
+        folder: Optional[str] = None,
+        limit: Optional[int] = None,
     ) -> AsyncIterator[Design]:
-        """Every design (matching ``q``), fetching pages of ``limit`` (default 25, at most 100) as needed."""
+        """Every design (matching ``q``, in ``folder``), fetching pages of ``limit`` (default 25, at most 100) as needed."""
         cursor: Optional[str] = None
         while True:
-            page = await self.list(source=source, q=q, cursor=cursor, limit=limit)
+            page = await self.list(source=source, q=q, folder=folder, cursor=cursor, limit=limit)
             for item in page["designs"]:
                 yield item
             cursor = page_cursor(page)

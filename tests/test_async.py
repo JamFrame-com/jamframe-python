@@ -182,6 +182,22 @@ def test_async_iter_designs(api: MockAPI, fake_time: FakeTime) -> None:
     assert [r.url.params.get("q") for r in api.requests] == ["reel", "reel"]
 
 
+def test_async_designs_in_one_folder(api: MockAPI, fake_time: FakeTime) -> None:
+    api.add(
+        "GET",
+        "/designs",
+        json_response(200, {"designs": [dict(DESIGN, id="a")], "pagination": {"nextCursor": "a", "hasMore": True}}),
+        json_response(200, {"designs": [dict(DESIGN, id="b")], "pagination": {"nextCursor": None, "hasMore": False}}),
+    )
+    client = make_async_client(api, fake_time)
+
+    async def go() -> List[str]:
+        return [d["id"] async for d in client.designs.iter(folder="Sunny Bakery")]
+
+    assert run(go()) == ["a", "b"]
+    assert [r.url.params.get("folder") for r in api.requests] == ["Sunny Bakery", "Sunny Bakery"]
+
+
 def test_async_renders_get(api: MockAPI, fake_time: FakeTime) -> None:
     item = {"id": "rnd_1", "status": "succeeded", "outputs": []}
     api.add("GET", "/renders/rnd_1", json_response(200, {"render": item}))

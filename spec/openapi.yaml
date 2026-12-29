@@ -1993,6 +1993,17 @@ paths:
             characters is a `400 VALIDATION_ERROR`.
           schema: { type: string, maxLength: 100 }
           example: coffee
+        - name: folder
+          in: query
+          required: false
+          description: |
+            Only designs in this folder of the web app's Templates page, by
+            its name (ignoring case) or its id. A folder that doesn't exist
+            is a `404 NOT_FOUND`, whose message names the workspace's
+            folders. Works only with `source=workspace`. Empty means no
+            filter.
+          schema: { type: string }
+          example: Sunny Bakery
       responses:
         '200':
           description: A page of designs.
@@ -2017,6 +2028,7 @@ paths:
                         animated: false
                         createdAt: '2026-11-01T09:12:44.000Z'
                         updatedAt: '2026-11-05T16:03:10.000Z'
+                        folder: { id: clx8m2k3p0009abcd1234efgh, name: Sunny Bakery }
                       - id: clx8m2k3p0004abcd1234efgh
                         name: Coffee promo reel
                         orientation: portrait
@@ -2024,10 +2036,12 @@ paths:
                         animated: true
                         createdAt: '2026-10-28T11:40:02.000Z'
                         updatedAt: '2026-11-03T08:15:51.000Z'
+                        folder: null
                     pagination: { nextCursor: null, hasMore: false }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
   /designs/{id}:
@@ -4555,6 +4569,18 @@ components:
             the motion; image and PDF formats show it still.
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        folder:
+          type: [object, 'null']
+          description: |
+            The folder it is in on the web app's Templates page; `null` for
+            none, and for library presets. In `GET /designs` and
+            `GET /designs/{id}` only: webhook events and other responses
+            leave it out. Moving a design to another folder doesn't change
+            `updatedAt` or send an event.
+          required: [id, name]
+          properties:
+            id: { type: string }
+            name: { type: string }
 
     DesignDetail:
       allOf:
