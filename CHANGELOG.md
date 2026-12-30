@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.10
+
+- PDFs for a print shop: `response["pdf"]` takes `outlineText`, which draws the
+  text as shapes, so that the file has no fonts.
+
 ## 0.1.9
 
 - Templates: `designs.duplicate` copies one of your templates or a library

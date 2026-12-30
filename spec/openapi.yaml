@@ -948,6 +948,11 @@ paths:
         stored as JPEG). Both are off by default. They are experimental:
         their options and output may still change. They cost nothing extra.
 
+        **For a print shop.** `response.pdf` sets the paper size (`dpi`),
+        adds a `bleed` and `cropMarks`, and draws the text as shapes
+        (`outlineText`), for a print shop that wants no fonts in the file.
+        They work with `cmyk` and cost nothing extra.
+
         Cost: 1 credit per image or PDF page, or 1 credit per second of
         video (rounded up), charged only after a successful render.
       requestBody:
@@ -5956,8 +5961,8 @@ components:
             is optional; the keywords are written as one list, joined with
             ", ". Without a `title`, the title is `response.name` as written;
             with neither and `cmyk`, the template's name (PDF/X needs one).
-            `dpi` sets the paper size instead, and `bleed` and `cropMarks`
-            make a file for a print shop (see below).
+            `dpi` sets the paper size instead, and `bleed`, `cropMarks` and
+            `outlineText` make a file for a print shop (see below).
           properties:
             title: { type: string, minLength: 1, maxLength: 300 }
             author: { type: string, minLength: 1, maxLength: 200 }
@@ -6008,6 +6013,20 @@ components:
                 0.3 inch bigger on every side (0.4 without a bleed). Many
                 online printers and direct-mail services want the bleed
                 without marks.
+            outlineText:
+              type: boolean
+              default: false
+              description: |
+                Draws the text as shapes (also called outlines or curves), so
+                that the file has no fonts: for a print shop that asks for
+                it, or that refuses a file because of its fonts. It looks the
+                same and stays sharp at any size; emoji stay pictures. The
+                text can no longer be selected, searched or read aloud, and
+                the file is often bigger, so keep a normal PDF for
+                reading. Works with `bleed`, `cropMarks`, `cmyk` and
+                `compress`. Text that can't be drawn this way fails the
+                render with the font's name (no credits are charged); no
+                letter is ever left out.
           example: { title: Invoice 1042, author: Acme Ltd, subject: Invoice for November 2026, keywords: [invoice, acme] }
         storage:
           type: object

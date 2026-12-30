@@ -388,7 +388,7 @@ class CompressOptions(TypedDict, total=False):
 
 class PdfOptions(TypedDict, total=False):
     """``response["pdf"]``, PDF only: the document information PDF readers show, the paper size,
-    and the bleed and crop marks a print shop asks for.
+    and what a print shop asks for: bleed, crop marks, text as outlines.
 
     ``keywords`` are written as one list. ``dpi``: how many of the design's
     pixels make one inch (48 to 960, default 96), so a 2480×3508 design at
@@ -396,6 +396,8 @@ class PdfOptions(TypedDict, total=False):
     with the design's mirrored edges, as a length (``"3mm"``, ``"0.125in"``,
     ``"9pt"``) or a number of the design's pixels, up to 1 inch.
     ``cropMarks``: thin lines at the corners that show where to cut.
+    ``outlineText``: draw the text as shapes, so that the file has no fonts;
+    it looks the same, but can't be selected, searched or read aloud any more.
     """
 
     title: str
@@ -405,6 +407,7 @@ class PdfOptions(TypedDict, total=False):
     dpi: int
     bleed: Union[str, float]
     cropMarks: bool
+    outlineText: bool
 
 
 class _TransitionOptionsRequired(TypedDict):

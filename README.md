@@ -219,7 +219,9 @@ Their options and output may still change.
 `"pdf": {"dpi": 300}` sets the paper size for a design made at print pixel
 sizes: a 2480×3508 design at 300 dpi prints as A4. For a print shop, add
 `"bleed": "3mm"` (paper past the cut on every side) and `"cropMarks": True`
-(lines that show where to cut).
+(lines that show where to cut). If it wants no fonts in the file, add
+`"outlineText": True`: the text is drawn as shapes, and can't be selected or
+searched any more.
 
 ### Tables
 
