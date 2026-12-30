@@ -193,6 +193,60 @@ info:
     repeats on each copy, and layers set to show on the last page only
     (`showOn`) take the totals there. Each page costs a credit, at most 20.
 
+    ## Styled words in text
+
+    A text can be sent with some of its words in another style: bold, a
+    colour, a line through an old price. It works for a text layer's whole
+    text, for a `{{placeholder}}` in one, and for the fields of a repeating
+    group, and nowhere else (not in table cells).
+
+    **HTML tags**, on every text layer:
+
+    ```json
+    { "headline": "Save <b>50%</b> <span style=\"color: #e11d48\">today</span>" }
+    ```
+
+    | Tag | Effect |
+    | --- | --- |
+    | `<b>`, `<strong>` | Bold: 700, or the layer's own weight when that is more. |
+    | `<i>`, `<em>` | Italic. |
+    | `<u>` | Underlined. |
+    | `<s>` | A line through the words. |
+    | `<span style="…">` | `color` (a CSS colour), `font-weight`, `font-style`, `text-decoration` (`underline`, `line-through`, `none`), `font-family` (the fonts `title.fontFamily` takes) and `font-size`. The other tags take a `style` too. |
+    | `<br>` | A new line. |
+    | `<p>` | A line of its own; `<p><br></p>` is an empty one. |
+
+    - Only a complete pair of these tags counts. `5 < 6`, a tag without its
+      other half and any other tag are drawn as you typed them. `\<b>`
+      writes the tag itself (`"\\<b>"` in JSON).
+    - In a text with such a tag, `&amp;`, `&lt;`, `&gt;`, `&quot;`,
+      `&nbsp;` and `&#8364;` are read as the signs they stand for.
+    - `font-size` is a share of the text around the words (`150%` or
+      `1.5em`, from 10% to 10 times), or pixels of the design (`60px`).
+      Other units are ignored. The words shrink with the rest of the text
+      when the layer shrinks to fit, and a bigger word makes its line
+      higher.
+    - Other properties in a `style` (`letter-spacing`, `background-color`,
+      a gradient) are ignored, and `warnings` names them.
+    - The value is read as text with styles, never as a web page: it can't
+      add a script, a link or a picture.
+
+    **`**words**`**, on a layer that already has styled words in the
+    template: words between two stars look like the layer's first styled
+    words, so the template decides the style and the request says where:
+
+    ```json
+    { "headline": "Save **50%** today" }
+    ```
+
+    A pair is on one line, with no space just inside the stars. On a layer
+    without styled words, `**` is drawn as you typed it. `\**` writes the
+    stars. A value with no marks at all is drawn in the layer's own style.
+
+    When a QR code, a voiceover or an AI prompt takes the same key, it gets
+    the text without the marks. The answers of a public form are always
+    drawn as typed.
+
     ## Signed and dynamic URLs
 
     Two ways to render from a plain link, with no API key in the page, for
@@ -227,7 +281,7 @@ info:
 
     | Key | Effect |
     | --- | --- |
-    | `title` | Sets every layer whose parameter key is `title`, and every `{{title}}` placeholder in text. Text layers take new text, image layers an image URL, QR layers the encoded value, shape layers a fill colour, table layers their rows (see "Tables"). |
+    | `title` | Sets every layer whose parameter key is `title`, and every `{{title}}` placeholder in text. Text layers take new text (which may have styled words, see "Styled words in text"), image layers an image URL, QR layers the encoded value, shape layers a fill colour, table layers their rows (see "Tables"). |
     | `page2@title` | The same, on page 2 only (pages are numbered from 1). |
     | `title.color` | Overrides one style property of the `title` layers. |
     | `page2@title.color` | Both: a style override on page 2 only. |
@@ -256,7 +310,8 @@ info:
       Text gets the shadow on its letters, other layers one that follows
       their shape.
     - text: `color`, `fontSize`, `fontFamily`, `fontWeight`, `italic`,
-      `underline`, `align`, `lineHeight`, `letterSpacing`, `textTransform`,
+      `underline`, `strikethrough` (a line through the text), `align`,
+      `lineHeight`, `letterSpacing`, `textTransform`,
       `shrinkToFit` (boolean: shrink the text, letter spacing included, until
       it fits its box instead of being cut off; never larger than `fontSize`;
       ignored on layers that grow with their text), `minFontSize` (the
@@ -691,8 +746,15 @@ tags:
       more pages (a carousel, or a post plus a story) whose layers can be
       filled in through the API. Designs are made and edited in the web
       app; through the API you can also generate one with AI
-      (`POST /designs/generate`), have a workflow create one, or import
-      frames from Figma (**Figma import**).
+      (`POST /designs/generate`), have a workflow create one, import
+      frames from Figma (**Figma import**), and duplicate, rename, move and
+      delete the ones you have.
+  - name: Brand library
+    description: |
+      The workspace's logos, pictures, videos, audio, fonts and colours:
+      what the editor's brand library shows. An asset's `url` is a value
+      for `modifications`, and a font's `family` works with
+      `.fontFamily`.
   - name: Figma import
     description: |
       Create templates from Figma frames: the endpoints behind the Figma
@@ -756,7 +818,7 @@ x-tagGroups:
   - name: Rendering
     tags: [Render, Signed URLs, Public URLs, Public forms]
   - name: Templates
-    tags: [Designs, AI, Figma import]
+    tags: [Designs, Brand library, AI, Figma import]
   - name: Automation
     tags: [Workflows, Social, Webhooks]
   - name: Account
@@ -1962,9 +2024,8 @@ paths:
       summary: List designs
       description: |
         Returns the templates in the API key's workspace, newest first.
-        Read-only: templates are authored in the web app. Use this to
-        populate a template picker, then `GET /designs/{id}` for the
-        parameters of the chosen one. With `source=library` it lists the
+        Use this to populate a template picker, then `GET /designs/{id}`
+        for the parameters of the chosen one. With `source=library` it lists the
         template-library presets instead, which any workspace can render
         by id.
 
@@ -2107,6 +2168,125 @@ paths:
                           name: Landscape 1.91:1
                           width: 1200
                           height: 630
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    patch:
+      tags: [Designs]
+      operationId: updateDesign
+      summary: Rename or move a design
+      description: |
+        Changes a template's name, its folder, or both; what you leave out
+        stays. What the template draws is changed in the editor, with
+        `modifications` for one render, or by an AI app over MCP.
+
+        Moving a design to another folder doesn't change `updatedAt` or
+        send an event; a new name does both (`design.updated`). A library
+        preset or another workspace's design is a `404`.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          description: The design (template) id.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DesignPlace' }
+            examples:
+              rename:
+                summary: A new name
+                value: { name: Spring menu }
+              move:
+                summary: Another folder, by its name
+                value: { folder: Sunny Bakery }
+              out:
+                summary: Out of its folder
+                value: { folder: null }
+      responses:
+        '200':
+          description: The design after the change.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [design]
+                properties:
+                  design: { $ref: '#/components/schemas/DesignDetail' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      tags: [Designs]
+      operationId: deleteDesign
+      summary: Delete a design
+      description: |
+        Deletes a template for good, with its version history, its public
+        form and its dynamic URL. Renders it made stay. Workflows and
+        scheduled posts that use it fail from then on, so change those
+        first. Sends `design.deleted`.
+
+        There is no undo. A library preset or another workspace's design is
+        a `404`.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          description: The design (template) id.
+          schema: { type: string }
+      responses:
+        '204': { description: Deleted. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /designs/{id}/duplicate:
+    post:
+      tags: [Designs]
+      operationId: duplicateDesign
+      summary: Duplicate a design
+      description: |
+        Makes a copy of a template in the API key's workspace: one of its
+        own designs, or a template-library preset (`GET
+        /designs?source=library`) to start from. The copy can be renamed,
+        edited and deleted without touching the original.
+
+        Without a body, the copy of "Poster" is named "Poster (copy)", then
+        "Poster (copy 2)", and goes in the original's folder; a preset's
+        copy keeps the preset's name. Its public form, dynamic URL and
+        version history aren't copied. Sends `design.created`.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          description: The design to copy, or a library preset's id.
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DesignPlace' }
+            example: { name: Spring menu, folder: Sunny Bakery }
+      responses:
+        '201':
+          description: The new design.
+          headers:
+            Location:
+              description: The new design's URL.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [design]
+                properties:
+                  design: { $ref: '#/components/schemas/DesignDetail' }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2370,6 +2550,262 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ApiError' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /assets:
+    get:
+      tags: [Brand library]
+      operationId: listAssets
+      summary: List brand assets
+      description: |
+        The workspace's brand library, newest first: images, videos, audio,
+        fonts and named colours. An asset's `url` is what
+        `modifications` takes for an image, video or audio parameter.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: kind
+          in: query
+          required: false
+          description: Only assets of this kind.
+          schema: { type: string, enum: [image, video, audio, font, color] }
+        - name: tag
+          in: query
+          required: false
+          description: Only assets with this tag.
+          schema: { type: string, maxLength: 32 }
+          example: logo
+        - name: q
+          in: query
+          required: false
+          description: Only assets whose name, font family, colour or tags contain this text, ignoring case.
+          schema: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: A page of assets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assets, pagination]
+                properties:
+                  assets:
+                    type: array
+                    items: { $ref: '#/components/schemas/BrandAsset' }
+                  pagination: { $ref: '#/components/schemas/Pagination' }
+              example:
+                assets:
+                  - id: clx8a1b2c0001abcd1234efgh
+                    kind: image
+                    name: Logo on white
+                    url: https://cdn.jamframe.com/workspaces/ws_123/images/clx8a1b2c0001abcd1234efgh.png
+                    mimeType: image/png
+                    size: 48213
+                    createdAt: '2026-11-10T09:12:00.000Z'
+                    tags: [logo, acme.com]
+                    meta: { width: 1200, height: 400 }
+                  - id: clx8a1b2c0002abcd1234efgh
+                    kind: color
+                    name: Brand red
+                    url: '#e11d48'
+                    hex: '#e11d48'
+                    mimeType: null
+                    size: null
+                    createdAt: '2026-11-10T09:10:00.000Z'
+                    tags: [acme.com]
+                    meta: null
+                pagination: { nextCursor: null, hasMore: false }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /assets/upload:
+    post:
+      tags: [Brand library]
+      operationId: uploadAsset
+      summary: Add a file to the brand library
+      description: |
+        Stores a file in the brand library: send it as
+        `multipart/form-data` in the field `file`, or send JSON with its
+        public `url` and it is downloaded once. The type is checked from
+        the content.
+
+        | Kind | Types | Up to |
+        | --- | --- | --- |
+        | `image` | PNG, JPEG, GIF, WebP, SVG (no scripts or links to other files) | 10 MB (SVG 5 MB) |
+        | `video` | MP4 (H.264), WebM | 100 MB, 5 minutes |
+        | `audio` | MP3, M4A, WAV, Ogg | 30 MB |
+        | `font` | TTF, OTF, WOFF, WOFF2 | 2 MB |
+
+        At most 120 uploads per 10 minutes for each workspace. Addresses in
+        private networks are refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url]
+              properties:
+                url: { type: string, format: uri, maxLength: 2048, description: The file's public address (http or https). }
+                kind: { type: string, enum: [image, video, audio, font], description: Refuse any other kind of file. }
+                name: { type: string, description: 'Its name in the library, up to 120 characters. Default: the file name.' }
+                tags: { type: array, maxItems: 20, items: { type: string, maxLength: 32 }, description: 'Labels to find it by: letters, digits, spaces, `-`, `_` and `.`; stored in lower case.' }
+                family: { type: string, maxLength: 80, description: 'Fonts: the family name. Default: what the file says.' }
+                weight: { type: integer, minimum: 1, maximum: 1000, description: 'Fonts: the weight. Default: what the file says.' }
+                style: { type: string, enum: [normal, italic], description: 'Fonts: the style. Default: what the file says.' }
+            example: { url: 'https://example.com/brand/logo.png', name: Logo on white, tags: [logo, acme.com] }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                kind: { type: string, enum: [image, video, audio, font] }
+                name: { type: string }
+                tags: { type: string, description: 'Separated by commas: `logo, acme.com`.' }
+                family: { type: string }
+                weight: { type: string }
+                style: { type: string, enum: [normal, italic] }
+      responses:
+        '201':
+          description: The new asset.
+          headers:
+            Location:
+              description: The new asset's URL.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [asset]
+                properties:
+                  asset: { $ref: '#/components/schemas/BrandAsset' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413':
+          description: The file is larger than its kind allows.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { error: VALIDATION_ERROR, message: 'Upload refused: File too large' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /assets/colors:
+    post:
+      tags: [Brand library]
+      operationId: createColorAsset
+      summary: Add a colour to the brand library
+      description: Adds a named colour. The editor offers it wherever a colour is picked.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [hex]
+              properties:
+                hex: { type: string, description: 'The colour: `#e11d48` or `#f00`.' }
+                name: { type: string, description: 'Its name, up to 120 characters. Default: its hex value.' }
+                tags: { type: array, maxItems: 20, items: { type: string, maxLength: 32 } }
+            example: { hex: '#e11d48', name: Brand red, tags: [acme.com] }
+      responses:
+        '201':
+          description: The new colour.
+          headers:
+            Location:
+              description: The new asset's URL.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [asset]
+                properties:
+                  asset: { $ref: '#/components/schemas/BrandAsset' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /assets/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        description: The asset's id.
+        schema: { type: string }
+    get:
+      tags: [Brand library]
+      operationId: getAsset
+      summary: Get a brand asset
+      responses:
+        '200':
+          description: The asset.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [asset]
+                properties:
+                  asset: { $ref: '#/components/schemas/BrandAsset' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    patch:
+      tags: [Brand library]
+      operationId: updateAsset
+      summary: Rename or tag a brand asset
+      description: |
+        Changes what you send: `name`, `tags` (replaces the whole list;
+        `[]` removes them all), or a colour's `hex`. Templates that already
+        use a colour keep the old one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: { type: string, minLength: 1, description: Up to 120 characters. }
+                tags: { type: array, maxItems: 20, items: { type: string, maxLength: 32 } }
+                hex: { type: string, description: Colours only. }
+            example: { tags: [logo, spring-2027] }
+      responses:
+        '200':
+          description: The asset after the change.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [asset]
+                properties:
+                  asset: { $ref: '#/components/schemas/BrandAsset' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    delete:
+      tags: [Brand library]
+      operationId: deleteAsset
+      summary: Delete a brand asset
+      description: |
+        Deletes the asset and its stored file for good. Templates that use
+        the file show an empty place where it was, and a deleted font falls
+        back to another one.
+      responses:
+        '204': { description: Deleted. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '429': { $ref: '#/components/responses/RateLimited' }
 
   /webhooks/subscriptions:
@@ -2844,6 +3280,74 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+    patch:
+      tags: [Social]
+      operationId: updateSocialPost
+      summary: Change a scheduled post or a draft
+      description: |
+        Changes a post that hasn't gone out: `scheduled` or `draft`. What
+        you leave out stays. The fields are those of `POST /social/posts`:
+
+        - `scheduledAt` moves it to another time. `null` takes the time
+          off: a scheduled post goes out now, and a draft stays a draft.
+        - `caption`, `captions` and `options` each replace the old ones.
+        - `accounts` replaces the whole list, with its accounts' own
+          captions and options.
+        - `templateId` (with `modifications` and `response`), `renderId` or
+          `mediaUrls` replaces the picture or video. `modifications` can't
+          be sent alone: send `templateId` with them.
+        - `draft: true` takes a scheduled post out of the queue. `draft:
+          false` publishes a draft: at its `scheduledAt`, or now when it
+          has none or that time has passed.
+
+        The post is checked again against each platform's limits, and
+        nothing changes when it is refused. A post that has started, or is
+        finished or canceled, is a `409 CONFLICT`.
+      parameters:
+        - $ref: '#/components/parameters/SocialPostId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SocialPostInput' }
+            examples:
+              reschedule:
+                summary: Another time
+                value: { scheduledAt: '2026-11-12T09:00', timezone: Europe/Paris }
+              reword:
+                summary: Another caption
+                value: { caption: 'Spring sale: last day #sale' }
+              picture:
+                summary: Another text in the picture
+                value: { templateId: clx8m2k3p0004abcd1234efgh, modifications: { title: Last day } }
+              now:
+                summary: Post it now
+                value: { scheduledAt: null }
+      responses:
+        '200':
+          description: The post after the change, with each account's warnings (and, for a draft, the errors to fix before it is published).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [post, checks]
+                properties:
+                  post: { $ref: '#/components/schemas/SocialPost' }
+                  checks:
+                    type: array
+                    items: { $ref: '#/components/schemas/SocialTargetIssues' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '402': { $ref: '#/components/responses/PaymentRequired' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: The post has started, or is finished or canceled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+              example: { error: CONFLICT, message: Only drafts and scheduled posts can be edited; this post is published }
         '429': { $ref: '#/components/responses/RateLimited' }
 
   /social/posts/{id}/cancel:
@@ -4573,14 +5077,28 @@ components:
           type: [object, 'null']
           description: |
             The folder it is in on the web app's Templates page; `null` for
-            none, and for library presets. In `GET /designs` and
-            `GET /designs/{id}` only: webhook events and other responses
-            leave it out. Moving a design to another folder doesn't change
+            none, and for library presets. In answers of `/designs`,
+            `/designs/{id}` and `/designs/{id}/duplicate` only: webhook
+            events and other responses leave it out. Moving a design to another folder doesn't change
             `updatedAt` or send an event.
           required: [id, name]
           properties:
             id: { type: string }
             name: { type: string }
+
+    DesignPlace:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: A design's name and folder.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        folder:
+          type: [string, 'null']
+          description: |
+            A folder of the web app's Templates page, by its name (ignoring
+            case) or its id; `null` for no folder. A folder that doesn't
+            exist is a `404`, whose message names the workspace's folders.
 
     DesignDetail:
       allOf:
@@ -4862,6 +5380,19 @@ components:
         thumbnail:
           type: string
           description: Asset id of a small preview, stored as the design's thumbnail.
+        groups:
+          type: array
+          description: |
+            The Figma groups and components the layers are in. Their layers
+            become a group in the editor: the outermost one, or when that one
+            holds the whole page, the ones inside it (if there are any).
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string, description: Figma node id. }
+              name: { type: string }
+              parent: { type: string, description: The `id` of the group around this one. }
         layers:
           type: array
           maxItems: 1000
@@ -4887,6 +5418,9 @@ components:
         param:
           type: string
           description: API parameter key (from a `{{key}}` or `#key` layer name).
+        group:
+          type: string
+          description: The innermost group it's in, an `id` of the frame's `groups`.
         x: { type: number }
         y: { type: number }
         width: { type: number, minimum: 0 }
@@ -5017,18 +5551,22 @@ components:
         asset: { $ref: '#/components/schemas/BrandAsset' }
     BrandAsset:
       type: object
-      description: A file in the workspace's brand library.
+      description: A file or a colour in the workspace's brand library.
       required: [id, kind, name, url, tags]
       properties:
         id: { type: string }
         kind: { type: string, enum: [image, video, audio, font, color] }
         name: { type: string }
-        url: { type: string }
+        url: { type: string, description: 'The file''s address; for a colour, its hex value.' }
         mimeType: { type: [string, 'null'] }
-        size: { type: [integer, 'null'] }
+        size: { type: [integer, 'null'], description: In bytes. }
         createdAt: { type: string, format: date-time }
         tags: { type: array, items: { type: string } }
         meta: { type: [object, 'null'], additionalProperties: true, description: 'Facts read from the file: `width`, `height` (images, videos), `duration` (videos, audio).' }
+        hex: { type: string, description: 'Colours only: `#e11d48`.' }
+        family: { type: [string, 'null'], description: 'Fonts only: the family name, for `.fontFamily`.' }
+        weight: { type: [integer, 'null'], description: Fonts only. }
+        style: { type: [string, 'null'], description: 'Fonts only: `italic`, or `null` for upright.' }
     TranscribeRequest:
       type: object
       required: [url]
@@ -5418,7 +5956,8 @@ components:
             is optional; the keywords are written as one list, joined with
             ", ". Without a `title`, the title is `response.name` as written;
             with neither and `cmyk`, the template's name (PDF/X needs one).
-            `dpi` sets the paper size instead (see below).
+            `dpi` sets the paper size instead, and `bleed` and `cropMarks`
+            make a file for a print shop (see below).
           properties:
             title: { type: string, minLength: 1, maxLength: 300 }
             author: { type: string, minLength: 1, maxLength: 200 }
@@ -5442,6 +5981,33 @@ components:
                 the page. It doesn't change `compress.dpi`, which sets the
                 resolution of the PDF's pictures.
               example: 300
+            bleed:
+              oneOf:
+                - { type: string, maxLength: 20 }
+                - { type: number, minimum: 0 }
+              description: |
+                For a print shop: paper past the cut on every side, so a cut
+                a little off shows no white edge. A length with its unit
+                (`"3mm"`, `"0.125in"`, `"0.3cm"`, `"9pt"`), or a number of
+                the design's pixels, up to 1 inch. The design itself keeps
+                its size; the bleed is filled with its mirrored edges, so
+                run backgrounds and photos to the edge of the canvas and
+                keep text about as far inside it. The PDF's trim box is the
+                design, its bleed box the design with the bleed. Send `dpi`
+                too for a design made at print pixel sizes: an 1800×1200
+                design with `"dpi": 300` and `"bleed": "0.125in"` is a 6 × 4
+                inch card on 6.25 × 4.25 inch paper. The bleed has to be
+                smaller than the design (else a `400`).
+              example: 3mm
+            cropMarks:
+              type: boolean
+              default: false
+              description: |
+                Thin lines at the corners, outside the bleed, that show where
+                to cut (in every ink with `cmyk`). They make the paper about
+                0.3 inch bigger on every side (0.4 without a bleed). Many
+                online printers and direct-mail services want the bleed
+                without marks.
           example: { title: Invoice 1042, author: Acme Ltd, subject: Invoice for November 2026, keywords: [invoice, acme] }
         storage:
           type: object
@@ -6388,18 +6954,23 @@ components:
               type: object
               additionalProperties: false
               description: |
-                TikTok requires an explicit `privacyLevel` (one the creator
-                offers). Until TikTok audits the app only `SELF_ONLY` works.
-                With `draft: true` the post goes to the creator's TikTok inbox
-                instead, and they finish it in the TikTok app: no
-                `privacyLevel` needed, and the interaction and disclosure
-                options don't apply.
+                A post made through the API goes to the creator's TikTok inbox
+                as a draft, and they finish it in the TikTok app: they add a
+                sound, choose who can see it, and post it. That is what happens
+                without any TikTok options, or with `draft: true`.
+
+                Posting directly to the TikTok profile is only possible on the
+                app's New post page, where TikTok's required settings are
+                shown. With a `privacyLevel` and no `draft: true`, the request
+                is refused with the code `tiktok_direct_in_app`. So
+                `privacyLevel` and the comment, Duet, Stitch and disclosure
+                options have no use here; they appear in posts made in the app.
               properties:
                 draft:
                   type: boolean
                   description: >-
-                    Send to the creator's TikTok inbox as a draft instead of
-                    posting. Video drafts carry no caption; photo drafts keep
+                    Send to the creator's TikTok inbox as a draft. The default
+                    for the API. Video drafts carry no caption; photo drafts keep
                     `title` and the caption. At most 5 pending drafts per
                     account in 24 hours.
                 privacyLevel: { type: string, enum: [PUBLIC_TO_EVERYONE, MUTUAL_FOLLOW_FRIENDS, FOLLOWER_OF_CREATOR, SELF_ONLY] }
@@ -6468,10 +7039,12 @@ components:
                 link: { type: string, format: uri, maxLength: 2048, description: Pinterest Pin link. }
                 youtubeCategoryId: { type: string, description: 'YouTube category id (default 22).' }
         scheduledAt:
-          type: string
+          type: [string, 'null']
           description: |
             ISO 8601. With `Z` or an offset it is absolute; without one it is
-            read in `timezone`. Up to a year ahead; omit to post now.
+            read in `timezone`. Up to a year ahead; omit to post now. When
+            you change a post, leaving it out keeps its time, and `null`
+            takes the time off (a scheduled post then goes out now).
           example: '2026-11-10T09:00'
         timezone: { type: string, description: 'IANA time zone, e.g. Europe/Paris (default UTC).' }
         draft: { type: boolean, description: Save without posting. }

@@ -193,8 +193,9 @@ class Design(_DesignRequired, total=False):
     soundtrack, set page durations or transitions): render it as ``mp4``.
 
     ``folder`` is the folder it is in on the app's Templates page; ``None`` for
-    none, and for library templates. Only ``designs.list``, ``iter`` and ``get``
-    have it: webhook events and other answers leave it out, so read it with
+    none, and for library templates. The answers of ``designs.list``, ``iter``,
+    ``get``, ``update`` and ``duplicate`` have it: webhook events and other
+    answers leave it out, so read it with
     ``design.get("folder")``. Moving a template to another folder doesn't
     change ``updatedAt`` or send an event.
     """
@@ -386,11 +387,15 @@ class CompressOptions(TypedDict, total=False):
 
 
 class PdfOptions(TypedDict, total=False):
-    """``response["pdf"]``, PDF only: the document information PDF readers show, and the paper size.
+    """``response["pdf"]``, PDF only: the document information PDF readers show, the paper size,
+    and the bleed and crop marks a print shop asks for.
 
     ``keywords`` are written as one list. ``dpi``: how many of the design's
     pixels make one inch (48 to 960, default 96), so a 2480×3508 design at
-    ``300`` prints as A4.
+    ``300`` prints as A4. ``bleed``: paper past the cut on every side, filled
+    with the design's mirrored edges, as a length (``"3mm"``, ``"0.125in"``,
+    ``"9pt"``) or a number of the design's pixels, up to 1 inch.
+    ``cropMarks``: thin lines at the corners that show where to cut.
     """
 
     title: str
@@ -398,6 +403,8 @@ class PdfOptions(TypedDict, total=False):
     subject: str
     keywords: List[str]
     dpi: int
+    bleed: Union[str, float]
+    cropMarks: bool
 
 
 class _TransitionOptionsRequired(TypedDict):
@@ -970,7 +977,11 @@ class SocialPostRenderOptions(TypedDict, total=False):
 
 
 class SocialPostInput(TypedDict, total=False):
-    """The body of ``POST /social/posts``: one media source, the accounts, the caption and when."""
+    """The body of ``POST /social/posts``: one media source, the accounts, the caption and when.
+
+    Also what ``social.posts.update`` changes: there, leaving ``scheduledAt``
+    out keeps the post's time, and ``None`` takes the time off.
+    """
 
     templateId: str
     modifications: Modifications
@@ -981,7 +992,7 @@ class SocialPostInput(TypedDict, total=False):
     caption: str
     captions: Dict[str, str]
     options: SocialPostOptions
-    scheduledAt: str
+    scheduledAt: Optional[str]
     timezone: str
     draft: bool
 
@@ -1072,7 +1083,7 @@ class SocialTargetIssues(TypedDict):
 
 
 class SocialPostCreated(TypedDict):
-    """``POST /social/posts`` (201): the post and per-account warnings."""
+    """``POST /social/posts`` (201) and ``PATCH /social/posts/{id}``: the post and per-account warnings."""
 
     post: SocialPost
     checks: List[SocialTargetIssues]
@@ -1275,21 +1286,39 @@ class AiStatus(TypedDict):
     credits: AiCredits
 
 
+BrandAssetKind = Literal["image", "video", "audio", "font", "color"]
+
+
 class _BrandAssetRequired(TypedDict):
     id: str
-    kind: Literal["image", "video", "audio", "font", "color"]
+    kind: BrandAssetKind
     name: str
     url: str
     tags: List[str]
 
 
 class BrandAsset(_BrandAssetRequired, total=False):
-    """A file in the workspace's brand library."""
+    """A file or a color in the workspace's brand library.
+
+    ``url`` is ready for an image, video or audio parameter in
+    ``modifications``; for a color it is the hex value. ``hex`` is only on
+    colors. ``family``, ``weight`` and ``style`` (``"italic"``, or ``None`` for
+    upright) are only on fonts, and ``family`` works with ``<key>.fontFamily``.
+    """
 
     mimeType: Optional[str]
     size: Optional[int]
     createdAt: str
     meta: Optional[Dict[str, Any]]
+    hex: str
+    family: Optional[str]
+    weight: Optional[int]
+    style: Optional[str]
+
+
+class BrandAssetPage(TypedDict):
+    assets: List[BrandAsset]
+    pagination: Pagination
 
 
 class _BackgroundRemovalRequired(TypedDict):
@@ -1584,6 +1613,8 @@ __all__ = [
     "BestTimes",
     "BlueskyPostOptions",
     "BrandAsset",
+    "BrandAssetKind",
+    "BrandAssetPage",
     "BrandValues",
     "BufferPostOptions",
     "CmykOptions",

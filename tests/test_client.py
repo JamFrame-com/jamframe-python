@@ -579,6 +579,85 @@ def test_designs_folder_not_found(api: MockAPI, client: Client) -> None:
         client.designs.list(folder="Bakery")
 
 
+def test_designs_duplicate(api: MockAPI, client: Client) -> None:
+    api.add("POST", "/designs/tpl_1/duplicate", json_response(201, {"design": dict(DESIGN, id="tpl_2")}))
+    assert client.designs.duplicate("tpl_1", name="Spring menu", folder="Sunny Bakery")["id"] == "tpl_2"
+    assert api.body() == {"name": "Spring menu", "folder": "Sunny Bakery"}
+    client.designs.duplicate("tpl_1", folder=None)
+    assert api.body() == {"folder": None}
+    # An empty object would be refused.
+    client.designs.duplicate("tpl_1")
+    assert api.last.content == b""
+
+
+def test_designs_update_and_delete(api: MockAPI, client: Client) -> None:
+    api.add("PATCH", "/designs/tpl_1", json_response(200, {"design": DESIGN}))
+    api.add("DELETE", "/designs/tpl_1", httpx.Response(204))
+    client.designs.update("tpl_1", name="Summer menu")
+    assert api.body() == {"name": "Summer menu"}  # the folder stays
+    client.designs.update("tpl_1", folder=None)
+    assert api.body() == {"folder": None}
+    client.designs.delete("tpl_1")
+    assert api.last.method == "DELETE"
+
+
+ASSET = {"id": "ast_1", "kind": "image", "name": "Logo", "url": "https://cdn.example.com/logo.png", "tags": ["logo"], "meta": None}
+
+
+def test_assets_list_and_iter(api: MockAPI, client: Client) -> None:
+    api.add(
+        "GET",
+        "/assets",
+        json_response(200, {"assets": [ASSET], "pagination": PAGE_END}),
+        json_response(200, {"assets": [ASSET], "pagination": {"nextCursor": "ast_1", "hasMore": True}}),
+        json_response(200, {"assets": [dict(ASSET, id="ast_2")], "pagination": PAGE_END}),
+    )
+    assert client.assets.list(kind="image", tag="logo", q="white", limit=1)["assets"][0]["name"] == "Logo"
+    assert dict(api.last.url.params) == {"kind": "image", "tag": "logo", "q": "white", "limit": "1"}
+    assert [a["id"] for a in client.assets.iter(tag="logo")] == ["ast_1", "ast_2"]
+
+
+def test_assets_upload_from_a_url_or_a_file(api: MockAPI, client: Client) -> None:
+    api.add("POST", "/assets/upload", json_response(201, {"asset": ASSET}))
+    assert client.assets.upload(url="https://example.com/logo.png", name="Logo", tags=["logo", "acme.com"])["id"] == "ast_1"
+    assert api.body() == {"url": "https://example.com/logo.png", "name": "Logo", "tags": ["logo", "acme.com"]}
+
+    client.assets.upload(file=b"FONTDATA", filename="acme.woff2", kind="font", weight=700, tags=["logo", "acme.com"])
+    content = api.last.content
+    assert api.last.headers["content-type"].startswith("multipart/form-data; boundary=")
+    assert b'name="file"; filename="acme.woff2"' in content and b"FONTDATA" in content
+    assert b'name="tags"\r\n\r\nlogo,acme.com' in content
+    assert b'name="weight"\r\n\r\n700' in content
+    assert b'name="family"' not in content
+    # One tag as a plain string is one tag, not its letters.
+    client.assets.upload(url="https://example.com/logo.png", tags="logo")
+    assert api.body()["tags"] == ["logo"]
+
+
+def test_assets_color_get_update_delete(api: MockAPI, client: Client) -> None:
+    color = dict(ASSET, kind="color", url="#e11d48", hex="#e11d48")
+    api.add("POST", "/assets/colors", json_response(201, {"asset": color}))
+    api.add("GET", "/assets/ast_1", json_response(200, {"asset": ASSET}))
+    api.add("PATCH", "/assets/ast_1", json_response(200, {"asset": dict(ASSET, tags=[])}))
+    api.add("DELETE", "/assets/ast_1", httpx.Response(204))
+    assert client.assets.create_color("#e11d48", name="Brand red").get("hex") == "#e11d48"
+    assert api.body() == {"hex": "#e11d48", "name": "Brand red"}
+    assert client.assets.get("ast_1")["kind"] == "image"
+    assert client.assets.update("ast_1", tags=[])["tags"] == []
+    assert api.body() == {"tags": []}
+    client.assets.delete("ast_1")
+    assert api.last.method == "DELETE"
+
+
+def test_social_posts_update(api: MockAPI, client: Client) -> None:
+    api.add("PATCH", "/social/posts/post_1", json_response(200, {"post": POST, "checks": []}))
+    changed = client.social.posts.update("post_1", scheduled_at="2026-11-12T09:00", timezone="Europe/Paris")
+    assert changed["post"]["id"] == POST["id"]
+    assert api.body() == {"scheduledAt": "2026-11-12T09:00", "timezone": "Europe/Paris"}
+    client.social.posts.update("post_1", scheduled_at=None)
+    assert api.body() == {"scheduledAt": None}
+
+
 def test_designs_iter_follows_cursors(api: MockAPI, client: Client) -> None:
     def page(ids: list[str], cursor: Any) -> httpx.Response:
         return json_response(

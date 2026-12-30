@@ -198,6 +198,31 @@ def test_async_designs_in_one_folder(api: MockAPI, fake_time: FakeTime) -> None:
     assert [r.url.params.get("folder") for r in api.requests] == ["Sunny Bakery", "Sunny Bakery"]
 
 
+def test_async_templates_and_brand_library(api: MockAPI, fake_time: FakeTime) -> None:
+    asset = {"id": "ast_1", "kind": "image", "name": "Logo", "url": "https://cdn.example.com/logo.png", "tags": []}
+    api.add("POST", "/designs/tpl_1/duplicate", json_response(201, {"design": dict(DESIGN, id="tpl_2")}))
+    api.add("PATCH", "/designs/tpl_2", json_response(200, {"design": dict(DESIGN, id="tpl_2")}))
+    api.add("POST", "/assets/upload", json_response(201, {"asset": asset}))
+    api.add(
+        "GET",
+        "/assets",
+        json_response(200, {"assets": [asset], "pagination": {"nextCursor": "ast_1", "hasMore": True}}),
+        json_response(200, {"assets": [dict(asset, id="ast_2")], "pagination": {"nextCursor": None, "hasMore": False}}),
+    )
+    client = make_async_client(api, fake_time)
+
+    async def go() -> List[str]:
+        copy = await client.designs.duplicate("tpl_1")
+        assert api.last.content == b""
+        await client.designs.update(copy["id"], folder=None)
+        assert api.body() == {"folder": None}
+        await client.assets.upload(file=b"PNGDATA", filename="logo.png", tags=["logo", "white"])
+        assert b"logo,white" in api.last.content
+        return [a["id"] async for a in client.assets.iter(kind="image")]
+
+    assert run(go()) == ["ast_1", "ast_2"]
+
+
 def test_async_renders_get(api: MockAPI, fake_time: FakeTime) -> None:
     item = {"id": "rnd_1", "status": "succeeded", "outputs": []}
     api.add("GET", "/renders/rnd_1", json_response(200, {"render": item}))

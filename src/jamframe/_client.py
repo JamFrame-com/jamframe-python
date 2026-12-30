@@ -18,8 +18,10 @@ from ._base import (
     DEFAULT_TIMEOUT,
     DEFAULT_WAIT_TIMEOUT,
     FINAL_RUN_STATUSES,
+    NOT_GIVEN,
     BaseClient,
     FileInput,
+    NotGiven,
     Params,
     Result,
     Upload,
@@ -27,6 +29,7 @@ from ._base import (
     api_error_from_response,
     backoff_delay,
     design_generate_body,
+    design_place_body,
     media_source,
     next_poll_interval,
     page_cursor,
@@ -48,6 +51,9 @@ from .types import (
     AiStatus,
     AuthResult,
     BackgroundRemoval,
+    BrandAsset,
+    BrandAssetKind,
+    BrandAssetPage,
     BrandValues,
     Design,
     DesignDetail,
@@ -132,6 +138,7 @@ class Client(BaseClient):
 
         self.designs = Designs(self)
         self.design_jobs = DesignJobs(self)
+        self.assets = Assets(self)
         self.renders = Renders(self)
         self.render_jobs = RenderJobs(self)
         self.storage_connections = StorageConnections(self)
@@ -529,6 +536,44 @@ class Designs(_Resource):
         result = self._client._request("GET", f"/designs/{path_segment(design_id)}")
         return cast(DesignDetail, unwrap(result, "design"))
 
+    def duplicate(
+        self, design_id: str, *, name: Optional[str] = None, folder: Union[str, None, NotGiven] = NOT_GIVEN
+    ) -> DesignDetail:
+        """Copy one of the workspace's templates, or a library template to start from.
+
+        Without ``name`` the copy of "Poster" is named "Poster (copy)", and
+        without ``folder`` (a name or id; ``None`` for no folder) it goes in
+        the same folder.
+        """
+        result = self._client._request(
+            "POST",
+            f"/designs/{path_segment(design_id)}/duplicate",
+            json_body=design_place_body(name, folder) or None,
+            idempotent=False,
+        )
+        return cast(DesignDetail, unwrap(result, "design"))
+
+    def update(
+        self, design_id: str, *, name: Optional[str] = None, folder: Union[str, None, NotGiven] = NOT_GIVEN
+    ) -> DesignDetail:
+        """Rename a template, move it to another ``folder`` (its name or id; ``None`` for no folder), or both.
+
+        What you leave out stays. A folder that doesn't exist raises
+        :class:`NotFoundError`, whose message names the workspace's folders.
+        """
+        result = self._client._request(
+            "PATCH", f"/designs/{path_segment(design_id)}", json_body=design_place_body(name, folder), idempotent=True
+        )
+        return cast(DesignDetail, unwrap(result, "design"))
+
+    def delete(self, design_id: str) -> None:
+        """Delete a template for good, with its version history, public form and dynamic URL.
+
+        Renders it made stay. Workflows and scheduled posts that use it fail
+        from then on.
+        """
+        self._client._request("DELETE", f"/designs/{path_segment(design_id)}")
+
     def generate(
         self,
         prompt: str,
@@ -635,6 +680,118 @@ class DesignJobs(_Resource):
         return cast(DesignGenerateJob, job)
 
 
+class Assets(_Resource):
+    """The brand library: the workspace's logos, pictures, videos, audio, fonts and colors."""
+
+    def list(
+        self,
+        *,
+        kind: Optional[BrandAssetKind] = None,
+        tag: Optional[str] = None,
+        q: Optional[str] = None,
+        cursor: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> BrandAssetPage:
+        """One page, newest first: ``{ assets, pagination }``.
+
+        ``q`` keeps the assets whose name, font family, color or tags contain
+        it, ignoring case (at most 100 characters).
+        """
+        params: Dict[str, Any] = {"kind": kind, "tag": tag, "q": q, "cursor": cursor, "limit": limit}
+        return cast(BrandAssetPage, self._client._request("GET", "/assets", params=params).data)
+
+    def iter(
+        self,
+        *,
+        kind: Optional[BrandAssetKind] = None,
+        tag: Optional[str] = None,
+        q: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> Iterator[BrandAsset]:
+        """Every asset (of ``kind``, with ``tag``, matching ``q``), page after page."""
+        cursor: Optional[str] = None
+        while True:
+            page = self.list(kind=kind, tag=tag, q=q, cursor=cursor, limit=limit)
+            yield from page["assets"]
+            cursor = page_cursor(page)
+            if cursor is None:
+                return
+
+    def get(self, asset_id: str) -> BrandAsset:
+        result = self._client._request("GET", f"/assets/{path_segment(asset_id)}")
+        return cast(BrandAsset, unwrap(result, "asset"))
+
+    def upload(
+        self,
+        *,
+        url: Optional[str] = None,
+        file: Optional[FileInput] = None,
+        filename: Optional[str] = None,
+        kind: Optional[Literal["image", "video", "audio", "font"]] = None,
+        name: Optional[str] = None,
+        tags: Optional[Sequence[str]] = None,
+        family: Optional[str] = None,
+        weight: Optional[int] = None,
+        style: Optional[Literal["normal", "italic"]] = None,
+    ) -> BrandAsset:
+        """Add a file to the brand library, from its public ``url`` or a ``file`` to upload.
+
+        ``file``: bytes, a ``pathlib.Path`` or a binary file object. Images can
+        be up to 10 MB (SVG 5 MB), videos 100 MB and 5 minutes, audio 30 MB and
+        fonts 2 MB. ``kind`` refuses any other kind of file. ``family``,
+        ``weight`` and ``style`` are for fonts (default: what the file says).
+        At most 120 uploads per 10 minutes for each workspace.
+        """
+        upload = media_source(url, file, filename)
+        tag_list = None if tags is None else [tags] if isinstance(tags, str) else [*tags]
+        fields: Dict[str, Any] = {"kind": kind, "name": name, "family": family, "weight": weight, "style": style}
+        if upload is not None:
+            form = {**fields, "tags": None if tag_list is None else ",".join(tag_list)}
+            result = self._client._request("POST", "/assets/upload", upload=upload, form=form, idempotent=False)
+        else:
+            body = {"url": url, "tags": tag_list, **fields}
+            result = self._client._request(
+                "POST", "/assets/upload", json_body={k: v for k, v in body.items() if v is not None}, idempotent=False
+            )
+        return cast(BrandAsset, unwrap(result, "asset"))
+
+    def create_color(self, hex: str, *, name: Optional[str] = None, tags: Optional[Sequence[str]] = None) -> BrandAsset:
+        """Add a named color (``"#e11d48"``). The editor offers it wherever a color is picked."""
+        body: Dict[str, Any] = {"hex": hex}
+        if name is not None:
+            body["name"] = name
+        if tags is not None:
+            body["tags"] = [tags] if isinstance(tags, str) else [*tags]
+        result = self._client._request("POST", "/assets/colors", json_body=body, idempotent=False)
+        return cast(BrandAsset, unwrap(result, "asset"))
+
+    def update(
+        self,
+        asset_id: str,
+        *,
+        name: Optional[str] = None,
+        tags: Optional[Sequence[str]] = None,
+        hex: Optional[str] = None,
+    ) -> BrandAsset:
+        """A new ``name``, other ``tags`` (the whole list; ``[]`` removes them all), or a color's ``hex``.
+
+        What you leave out stays. Templates that already use a color keep the old one.
+        """
+        body: Dict[str, Any] = {}
+        if name is not None:
+            body["name"] = name
+        if tags is not None:
+            body["tags"] = [tags] if isinstance(tags, str) else [*tags]
+        if hex is not None:
+            body["hex"] = hex
+        result = self._client._request("PATCH", f"/assets/{path_segment(asset_id)}", json_body=body, idempotent=True)
+        return cast(BrandAsset, unwrap(result, "asset"))
+
+    def delete(self, asset_id: str) -> None:
+        """Delete the asset and its stored file for good. Templates that use the file show an empty place."""
+        self._client._request("DELETE", f"/assets/{path_segment(asset_id)}")
+
+
 class Renders(_Resource):
     """The render log (``GET /renders``, ``GET /renders/{id}``, ``DELETE /renders/{id}/files``)."""
 
@@ -737,6 +894,21 @@ class SocialPosts(_Resource):
     def get(self, post_id: str) -> SocialPost:
         result = self._client._request("GET", f"/social/posts/{path_segment(post_id)}")
         return cast(SocialPost, unwrap(result, "post"))
+
+    def update(self, post_id: str, body: Optional[SocialPostInput] = None, **kwargs: Any) -> SocialPostCreated:
+        """Change a scheduled post or a draft: ``{ post, checks }``. What you leave out stays.
+
+        Takes the fields of :meth:`create`. ``accounts``, ``captions`` and
+        ``options`` each replace the old ones. ``scheduled_at=None`` takes the
+        time off, so a scheduled post goes out now. ``modifications`` need
+        their ``template_id`` with them. A post that has started or ended
+        raises :class:`ConflictError`.
+        """
+        payload = social_post_body(body, kwargs)
+        result = self._client._request(
+            "PATCH", f"/social/posts/{path_segment(post_id)}", json_body=payload, idempotent=False
+        )
+        return cast(SocialPostCreated, result.data)
 
     def cancel(self, post_id: str) -> SocialPost:
         result = self._client._request(

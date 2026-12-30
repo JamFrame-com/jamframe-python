@@ -92,10 +92,34 @@ property, `page2@title.color` both. See the API reference for the full list
 its faces and main subject (free). Keys that match nothing come back in
 `warnings`.
 
+Text can have some of its words in another style, with HTML tags: `<b>`,
+`<i>`, `<u>`, `<s>`, and `<span style="…">` for a color, font or size
+(`{"headline": "Save <b>50%</b> today"}`). On a layer that already has styled
+words in the template, `**words**` gives them that style
+(`"Save **50%** today"`).
+
 A value too long for its text box is also in `warnings`, with about how many
 characters fit. With `"title.shrinkToFit": True` the text shrinks to its
 `title.minFontSize`, and below that, down to 12 px, if it would still be cut
 off.
+
+### Copy, rename, move and delete
+
+```python
+# A copy to work with, of your own template or of one from the library.
+copy = client.designs.duplicate("tpl_id", name="Spring menu", folder="Sunny Bakery")
+# Without a name, the copy of "Poster" is "Poster (copy)", in the same folder.
+client.designs.duplicate("tpl_id")
+
+client.designs.update(copy["id"], name="Summer menu")  # the folder stays
+client.designs.update(copy["id"], folder=None)         # out of its folder
+
+# For good: there is no undo. Workflows and scheduled posts that use it fail from then on.
+client.designs.delete(copy["id"])
+```
+
+A folder is one of the app's Templates page, by its name (ignoring case) or
+id. One that doesn't exist raises `NotFoundError`, whose message names yours.
 
 ### Design a template with AI
 
@@ -116,6 +140,33 @@ done = client.design_jobs.wait(started["jobId"])
 ```
 
 A failed generation raises `DesignJobFailedError` (`.code`, `.message`, `.job`).
+
+## Brand library
+
+Your logos, pictures, videos, audio, fonts and colors, as the editor shows
+them. These calls use no credits.
+
+```python
+from pathlib import Path
+
+# Add a file from your disk (bytes, a Path or an open file), or from a public URL.
+logo = client.assets.upload(file=Path("logo.png"), name="Logo on white", tags=["logo", "acme.com"])
+font = client.assets.upload(url="https://example.com/brand/Acme-Bold.woff2", kind="font")
+client.assets.create_color("#e11d48", name="Brand red", tags=["acme.com"])
+
+# An asset's url fills an image, video or audio parameter; a font's family works with .fontFamily.
+client.render("tpl_id", {"logo": logo["url"], "title.fontFamily": font["family"]})
+
+# Find them by kind, tag or text.
+for asset in client.assets.iter(kind="image", tag="logo"):
+    print(asset["name"], asset["url"])
+
+client.assets.update(logo["id"], tags=["logo", "spring-2027"])  # replaces the whole list
+client.assets.delete(logo["id"])  # for good: templates that use it show an empty place
+```
+
+Images can be up to 10 MB (SVG 5 MB), videos 100 MB and 5 minutes, audio
+30 MB and fonts 2 MB. A workspace can upload 120 files per 10 minutes.
 
 ## Rendering
 
@@ -166,7 +217,9 @@ or the per-size entries) into a list of URLs. File links work for
 Their options and output may still change.
 
 `"pdf": {"dpi": 300}` sets the paper size for a design made at print pixel
-sizes: a 2480×3508 design at 300 dpi prints as A4.
+sizes: a 2480×3508 design at 300 dpi prints as A4. For a print shop, add
+`"bleed": "3mm"` (paper past the cut on every side) and `"cropMarks": True`
+(lines that show where to cut).
 
 ### Tables
 
@@ -439,6 +492,10 @@ post = created["post"]          # created["checks"]: per-account warnings
 
 client.social.posts.get(post["id"])["targets"]   # each account's status and permalink
 client.social.posts.list(status="attention")      # failed or partly failed
+
+# Change a scheduled post or a draft: what you leave out stays. scheduled_at=None posts it now.
+client.social.posts.update(post["id"], scheduled_at="2026-11-12T09:00", timezone="Europe/Paris")
+
 client.social.posts.cancel(post["id"])
 client.social.posts.retry(post["id"])             # or target_id="…" for one account
 ```
@@ -603,9 +660,10 @@ except BadRequestError as e:
   `Retry-After` (or `detail.retryAfter`); if that's over 60 s it raises
   `RateLimitError` instead.
 - **5xx, connection errors and timeouts** are retried only for idempotent
-  calls: reads, deletes, `whoami()`, `signed_urls.create()` and
-  `workflows.update()`. A render, an AI call, a social post, a workflow run
-  or a subscription isn't retried: it may have happened before the error.
+  calls: reads, deletes, `whoami()`, `signed_urls.create()`, and
+  `workflows.update()`, `designs.update()` and `assets.update()`. A render,
+  an AI call, a social post or a change to one, a copy, an upload, a workflow
+  run or a subscription isn't retried: it may have happened before the error.
 - Backoff is 0.5 s, 1 s, 2 s … (at most 8 s), with jitter.
 - `timeout` (default 120 s) is per HTTP request. It must cover a synchronous
   video, which the API holds for up to 90 s. Waiting for a job has its own

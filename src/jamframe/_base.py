@@ -528,6 +528,25 @@ _SOCIAL_KWARG_NAMES = {
 }
 
 
+class NotGiven:
+    """The default of an argument whose ``None`` means something (``folder=None``: no folder)."""
+
+    def __repr__(self) -> str:
+        return "NOT_GIVEN"
+
+
+NOT_GIVEN = NotGiven()
+
+
+def design_place_body(name: Optional[str], folder: Union[str, None, NotGiven]) -> Dict[str, Any]:
+    body: Dict[str, Any] = {}
+    if name is not None:
+        body["name"] = name
+    if not isinstance(folder, NotGiven):
+        body["folder"] = folder
+    return body
+
+
 def social_post_body(body: Optional[SocialPostInput], kwargs: Mapping[str, Any]) -> Dict[str, Any]:
     merged: Dict[str, Any] = dict(body or {})
     for key, value in kwargs.items():
