@@ -1883,9 +1883,11 @@ paths:
         Deletes the render's stored files now, instead of waiting for
         `filesExpireAt`. The render stays in the log with its status and
         credits; `outputs` becomes empty and `filesDeleted` true. No new
-        links are made to the files (a link handed out before may still
-        open the CDN's cached copy until it expires), and a signed or
-        dynamic URL renders again on its next request.
+        links are made to the files, and links handed out before stop
+        working, usually within a few minutes (7 days at the latest). A browser that opened a file
+        keeps its own copy. A signed or dynamic URL renders again when it's
+        opened; until then caches can show the old file, for up to a day
+        (signed) or an hour (dynamic).
 
         Deleting files that are already gone does nothing. Returns
         `404 NOT_FOUND` when no render has this id in the key's workspace.
