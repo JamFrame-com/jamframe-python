@@ -609,7 +609,7 @@ class AsyncDesigns(_AsyncResource):
 
         The brand kit is applied and parameter keys set (``title``, ``photo``…);
         the job's ``design`` is ready to render. The API waits about 25 s; a
-        longer design is polled here, up to ``wait_timeout``. Costs 15 to 30 AI
+        longer design is polled here, up to ``wait_timeout``. Costs 10 to 30 AI
         credits, refunded when it fails (:class:`DesignJobFailedError`).
 
         ``size``: a preset id (``instagram-story``, ``linkedin-carousel``…),

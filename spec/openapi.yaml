@@ -798,7 +798,7 @@ tags:
       (504), `AI_RATE_LIMITED` (429), `AI_BAD_OUTPUT` (502),
       `AI_BAD_REQUEST` (422), `AI_UPSTREAM_ERROR` (502) and
       `AI_CREDITS_EXCEEDED` (402). `POST /designs/generate` designs a new
-      template with the design agent (15–30 AI credits, up to 12 more for
+      template with the design agent (10–30 AI credits, up to 12 more for
       each carousel page after the first).
       `POST /images/remove-background` cuts a picture out on a transparent
       background (1 AI credit) and `POST /ai/transcribe` turns speech into
@@ -2312,8 +2312,9 @@ paths:
         render will change (`title`, `photo`, `cta`…). Render it like any
         other design with `POST /render`.
 
-        Costs its real AI cost plus half, **15 to 30 AI credits** per
-        design (usually 15), refunded when the generation fails. A design usually takes 10–40 seconds: the call waits up to
+        Costs its real AI cost plus half, **10 to 30 AI credits** per
+        design (usually 10 to 13), and up to 12 more for each carousel page
+        after the first. Refunded when the generation fails. A design usually takes 10–40 seconds: the call waits up to
         about 25 seconds and answers `201` with the design, or `202` with a
         job to poll at `GET /designs/generate/{jobId}` (the `Location`
         header). Send `"async": true` to get the `202` at once, and a
@@ -4923,7 +4924,7 @@ components:
             answer `503 AI_UNAVAILABLE`.
         models:
           type: object
-          description: The model slug each AI task uses (design, fast, vision, image, imageEdit, background, tts, stt, video, embedding).
+          description: The model slug each AI task uses (design, designLow, fast, vision, image, imageEdit, background, tts, stt, video, embedding).
           additionalProperties: { type: string }
         prices:
           type: array
