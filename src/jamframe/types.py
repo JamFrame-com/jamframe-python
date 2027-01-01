@@ -66,10 +66,13 @@ a body over 5 MB, ``UNSUPPORTED_MEDIA_TYPE`` (415) a charset or encoding the
 API can't read; the ``AI_*`` codes come from the AI calls and AI layers.
 """
 
-OutputFormat = Literal["png", "jpeg", "jpg", "webp", "pdf", "mp4", "webm", "gif"]
-"""``response.format`` values. ``jpg`` is an alias of ``jpeg``. ``mp4``, ``webm`` and ``gif`` are videos."""
+OutputFormat = Literal["png", "jpeg", "jpg", "webp", "avif", "pdf", "mp4", "mov", "mkv", "webm", "gif"]
+"""``response.format`` values. ``jpg`` is an alias of ``jpeg``. ``avif``: the
+smallest images at the same quality, for web pages (at most 20 megapixels;
+social platforms don't take them). ``mp4``, ``mov``, ``mkv``, ``webm`` and
+``gif`` are videos; ``mov`` and ``mkv`` hold the same video as ``mp4``."""
 
-ResultFormat = Literal["png", "jpeg", "webp", "pdf", "mp4", "webm", "gif"]
+ResultFormat = Literal["png", "jpeg", "webp", "avif", "pdf", "mp4", "mov", "mkv", "webm", "gif"]
 """The format a render reports (``jpg`` requests report ``jpeg``)."""
 
 DesignSource = Literal["workspace", "library"]
@@ -469,7 +472,9 @@ class RenderOptions(_RenderOptionsShared, total=False):
 
     ``type``: ``url`` (default) or ``base64``; for ``file`` use
     :meth:`Client.render_file`. ``name``: a name for the files. ``quality``
-    is for ``jpeg``, ``webp`` and videos.
+    is for ``jpeg``, ``webp``, ``avif`` (default 60) and videos. ``sizes``
+    (Smart Resize): 1 to 50 sizes in one call, at most 50 pages in all
+    (pages × sizes). ``subtitles``: videos except ``gif``.
 
     Videos only: ``frameRate`` (1 to 30), ``length`` (seconds: the pages are
     stretched or shortened to fit), ``from`` and ``to`` (render only that part),
@@ -689,9 +694,12 @@ class RenderOutputFile(_RenderOutputFileRequired, total=False):
     """A stored file of the render log. ``url`` works until ``expiresAt`` (5 minutes).
 
     ``permanentUrl``: on paid plans that keep files longer than 8 days, a link
-    that works for as long as the file is kept.
+    that works for as long as the file is kept. ``size``: only for a render
+    made with ``response.sizes``, the size this file was made at, as the
+    request named it.
     """
 
+    size: str
     expiresAt: str
     permanentUrl: str
 
@@ -785,7 +793,7 @@ class StorageConnection(_StorageConnectionRequired, total=False):
 
 
 class SignedUrlOptions(TypedDict, total=False):
-    format: Literal["png", "jpeg", "jpg", "webp", "pdf"]
+    format: Literal["png", "jpeg", "jpg", "webp", "avif", "pdf"]
     scale: int
     quality: int
     includePages: List[int]
@@ -806,7 +814,7 @@ class SignedUrlRequest(_SignedUrlRequestRequired, total=False):
 class SignedUrl(TypedDict):
     url: str
     templateId: str
-    format: Literal["png", "jpeg", "webp", "pdf"]
+    format: Literal["png", "jpeg", "webp", "avif", "pdf"]
     expiresAt: str
 
 

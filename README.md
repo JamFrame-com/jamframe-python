@@ -1,7 +1,7 @@
 # jamframe (Python)
 
 The Python client for the [JamFrame](https://jamframe.com) API: render your
-templates to images, carousels, PDFs and videos (MP4, WebM, GIF), design new
+templates to images, carousels, PDFs and videos (MP4, MOV, WebM, GIF), design new
 templates with AI, run workflows, post to social accounts and read their
 analytics, and verify webhooks.
 
@@ -185,11 +185,14 @@ client.render("tool-quote-card-paper", {"quote": "Stay curious"},
 
 # Smart Resize: one size …
 client.render("tpl_id", {"title": "Hi"}, response={"format": "png", "size": "story"})
-# … or several in one call (content is one entry per size).
+# … or up to 50 in one call (content is one entry per size; a template with 5 pages takes 10 sizes).
 r = client.render("tpl_id", {"title": "Hi"}, response={"sizes": ["original", "story", "1200x630"]})
 for entry in r["data"]["content"]:
     print(entry["size"], entry["width"], entry["height"], entry.get("url") or entry.get("urls"))
 r["data"]["urls"]              # every file's link in one list
+
+# AVIF: the smallest images, for web pages (social platforms don't take them).
+client.render("tpl_id", {"title": "Hi"}, response={"format": "avif"})
 
 # Translate every text layer with AI (AI credits; cached per text and language).
 # translate_note tells the AI what the design is about.
@@ -294,8 +297,9 @@ file are a `400`: pick one page with `includePages`, or render a PDF.
 
 ### Videos and render jobs
 
-Videos (`mp4`, `webm`, `gif`), and any render sent as `async`, run as
-**render jobs**.
+Videos (`mp4`, `mov`, `mkv`, `webm`, `gif`), and any render sent as `async`,
+run as **render jobs**. `mov` and `mkv` hold the same video as `mp4` in
+another kind of file.
 
 ```python
 # Simplest: render() waits. The API answers an MP4 within 90 s, or hands

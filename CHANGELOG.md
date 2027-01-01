@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.11
+
+- Images as AVIF: `"format": "avif"` makes the smallest files at the same
+  quality, for web pages. `signed_urls.create` take it too. An AVIF can be at most
+  20 megapixels, and social platforms don't take them.
+- Videos as MOV and MKV: the same video as the MP4, for programs that ask for
+  one of these files.
+- Up to 50 sizes in one call: `response["sizes"]` takes 50 sizes instead of 10, and
+  a call makes at most 50 pages in all (pages × sizes). `RenderOutputFile["size"]`
+  says which size a file in the render log was made at.
+
 ## 0.1.10
 
 - PDFs for a print shop: `response["pdf"]` takes `outlineText`, which draws the

@@ -253,7 +253,7 @@ class Client(BaseClient):
         """Render a template and return ``{ data, warnings }``.
 
         ``template_id`` is a template's id or a library template's slug.
-        Images and PDFs answer at once. A video (``mp4``, ``webm``, ``gif``)
+        Images and PDFs answer at once. A video (any video format)
         the API is still rendering after 90 s (a ``202``) is waited for here,
         up to ``wait_timeout``. Spends credits: 1 per image or PDF page, 1 per
         second of video.

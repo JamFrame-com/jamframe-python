@@ -97,7 +97,7 @@ info:
       pages** on the first box, the text then goes on over new pages.
     - Several texts on one page may each add pages: the longest sets the
       page count, and a shorter one's box is empty on the extra pages.
-    - Videos (`mp4`, `webm`, `gif`) add no pages: the text stops at the end
+    - Videos add no pages: the text stops at the end
       of its box, and `warnings` says so.
     - With `response.sizes`, each size is laid out on its own and may make
       another number of pages.
@@ -488,8 +488,10 @@ info:
     each page is a scene shown for its duration (set per page in the
     editor, 5 seconds by default), with the layers' animations, video
     layers, the sound (the audio track, the pages' own tracks and the
-    clips') and its subtitles. H.264 at 30 fps. `"webm"` makes a VP9 video
-    with Opus sound, and `"gif"` an animated GIF without sound (15 fps).
+    clips') and its subtitles. H.264 at 30 fps. `"mov"` and `"mkv"` put the
+    same video in a QuickTime or Matroska file, for programs that ask for
+    one. `"webm"` makes a VP9 video with Opus sound, and `"gif"` an
+    animated GIF without sound (15 fps).
     Scenes of a different size from the first page are scaled to fit and
     letterboxed.
 
@@ -860,13 +862,13 @@ paths:
         the files. Library templates are charged to your workspace like your
         own, and the render log records the library template's id.
 
-        - **Images** (`png`, `jpeg`, `webp`) give one file per page, so a
+        - **Images** (`png`, `jpeg`, `webp`, `avif`) give one file per page, so a
           multi-page template is a carousel. `content` is a single string
           when one file is produced and an array (in page order) when
           several are.
         - **PDF** gives one file containing every rendered page, so
           `content` is always a single string.
-        - **Videos** (`mp4`, `webm`, `gif`) give one video with every
+        - **Videos** (`mp4`, `mov`, `mkv`, `webm`, `gif`) give one video with every
           rendered page as a scene, so `content` is a single URL, and
           `duration` gives its length in seconds (scene transitions overlap
           their scenes, so it can be less than the pages added up). With
@@ -886,14 +888,16 @@ paths:
         `story` or `instagram-story`, `"WIDTHxHEIGHT"` (16 to 10000 px) or
         `original`; an unknown size is a `400` that lists the template's
         sizes. It works with every format, MP4 included (one size per
-        video). `response.sizes` (up to 10) renders each size in one
+        video). `response.sizes` (up to 50) renders each size in one
         synchronous call and answers `content` as one entry per size, in
         the order asked: `{ size, name, width, height, pages, url }` for a
         single file (one page, or a PDF) or `urls` for a carousel. `sizes`
-        can't be combined with `size`, `mp4`, `async` or `base64`; a size
+        can't be combined with `size`, a video, `async` or `base64`; a size
         listed twice (also under another name, like `story` and
-        `1080x1920`) is a `400`, and so is a call over 30 pages in all
-        (pages × sizes). Cost: 1 credit per page per size.
+        `1080x1920`) is a `400`, and so is a call over 50 pages in all
+        (pages × sizes). Cost: 1 credit per page per size. Several sizes
+        are drawn at once; a call for 50 can still take half a minute or
+        more, so give your HTTP client a timeout of 2 minutes.
 
         **Limits on what a render loads and makes.** Image and video URLs
         (in the template or in `modifications`) must be public `http(s)`
@@ -902,7 +906,8 @@ paths:
         `169.254.169.254`, a `//host` path…) is a `400`, and a host name
         that resolves to such an address fails the render with a `422`
         (no credits charged). Each page's output is at most 36 megapixels
-        (width × height × `scale`²), a `400` above that.
+        (width × height × `scale`²), or 20 megapixels and 16384 px a side
+        for `avif`; a `400` above that.
 
         With `response.type: "url"` (the default) each file is stored and
         `content` holds links to the files that work for `expiresIn`
@@ -1199,6 +1204,8 @@ paths:
               schema: { type: string, format: binary }
             image/webp:
               schema: { type: string, format: binary }
+            image/avif:
+              schema: { type: string, format: binary }
             application/pdf:
               schema: { type: string, format: binary }
             application/json:
@@ -1329,8 +1336,8 @@ paths:
             The request body was invalid (see `ValidationError` for the
             common cases; also a video longer than the plan allows, text in
             `modifications.subtitles` (or the file it points to) that isn't
-            SRT or WebVTT, `response.subtitles` without `mp4`, `base64` with
-            an MP4 or `async` render, a `webhookUrl` on a synchronous
+            SRT or WebVTT, `response.subtitles` without a video, `base64` with
+            a video or `async` render, a `webhookUrl` on a synchronous
             render, or `expiresIn` outside 1–604800 or sent with `base64`),
             or `webhookUrl` failed validation
             (`WEBHOOK_URL_INVALID`: not http(s), or a private or loopback
@@ -1937,7 +1944,7 @@ paths:
         nothing come back in `warnings`. The template can be one of the
         workspace's or a template-library template.
 
-        Images (`png`, `jpeg`, `webp`) show one page: page 1, or the one
+        Images (`png`, `jpeg`, `webp`, `avif`) show one page: page 1, or the one
         page in `response.includePages`. A PDF has every page, or those in
         `includePages`. Videos, `async` and `webhookUrl` aren't available
         for signed URLs.
@@ -3754,7 +3761,7 @@ paths:
         - in: path
           name: token
           required: true
-          description: The signed token, ending in `.png`, `.jpg`, `.webp` or `.pdf`.
+          description: The signed token, ending in `.png`, `.jpg`, `.webp`, `.avif` or `.pdf`.
           schema: { type: string, maxLength: 6000 }
       responses:
         '200': { $ref: '#/components/responses/RenderedFile' }
@@ -3818,7 +3825,7 @@ paths:
         - in: path
           name: file
           required: true
-          description: The URL's public id and the format, e.g. `Q2x5a1RqZmVt0GZ4aWw.png` (`png`, `jpg`, `jpeg`, `webp` or `pdf`).
+          description: The URL's public id and the format, e.g. `Q2x5a1RqZmVt0GZ4aWw.png` (`png`, `jpg`, `jpeg`, `webp`, `avif` or `pdf`).
           schema: { type: string }
         - in: query
           name: modifications
@@ -5668,7 +5675,7 @@ components:
           default: false
           description: |
             Run as a render job and answer `202` with its `jobId` at once
-            (see `GET /render-jobs/{id}`). Videos (`mp4`, `webm`, `gif`) are
+            (see `GET /render-jobs/{id}`). Videos are
             always jobs; this makes the request return without waiting.
         webhookUrl:
           type: string
@@ -5780,19 +5787,27 @@ components:
             `webhookUrl` and `expiresIn`. Errors are the usual JSON.
         format:
           type: string
-          enum: [png, jpeg, jpg, webp, pdf, mp4, webm, gif]
+          enum: [png, jpeg, jpg, webp, avif, pdf, mp4, mov, mkv, webm, gif]
           default: png
           description: |
-            Output format. `jpg` is an alias of `jpeg`. `mp4`, `webm` and
-            `gif` render a video of the pages as a render job: `mp4` is
-            H.264 with AAC sound, `webm` VP9 with Opus sound (smaller files
+            Output format. `jpg` is an alias of `jpeg`. `avif` images are
+            the smallest at the same quality, for web pages: every current
+            browser shows them, but some other apps and the social
+            platforms don't take them. An AVIF can be at most 20 megapixels
+            and 16384 px a side (`scale` included).
+
+            `mp4`, `mov`, `mkv`, `webm` and `gif` render a video of the
+            pages as a render job: `mp4` is H.264 with AAC sound, `mov`
+            (QuickTime, for Apple apps such as Final Cut Pro) and `mkv`
+            (Matroska) hold the same video and sound in another kind of
+            file, `webm` is VP9 with Opus sound (smaller files
             for the web), `gif` an animated GIF that loops, without sound
             (15 frames a second unless `frameRate` says otherwise). GIFs are
             large: an 11-second 1080×1920 reel is about 57 MB, so render
             them smaller (`size`, e.g. `540x960`: about a third), at a lower
             `frameRate` or `quality`; a GIF over 15 MB comes with a warning.
-            A WebM can be at most 120 seconds long and a GIF 30 (an MP4 has
-            only the plan's limit). Subtitles are burned into all three.
+            A WebM can be at most 120 seconds long and a GIF 30 (the others
+            have only the plan's limit). Subtitles are burned into them all.
         scale:
           type: integer
           minimum: 1
@@ -5804,9 +5819,11 @@ components:
           minimum: 1
           maximum: 100
           description: |
-            Compression quality for `jpeg`, `webp` and videos: higher is
-            sharper and bigger. For `mp4` and `webm` it sets the encoder's
-            quality (about 78 is the default for `mp4`, 74 for `webm`); for
+            Compression quality for `jpeg`, `webp`, `avif` and videos: higher
+            is sharper and bigger. The default for `avif` is 60, which looks
+            like a `webp` or `jpeg` at 80. For videos it sets the encoder's
+            quality (about 78 is the default for `mp4`, `mov` and `mkv`, 74
+            for `webm`); for
             `gif` the number of colours (256 at 100, the default; fewer
             makes a smaller file). Ignored for `png` and `pdf`.
         includePages:
@@ -5834,7 +5851,7 @@ components:
         sizes:
           type: array
           minItems: 1
-          maxItems: 10
+          maxItems: 50
           items: { type: string, minLength: 1, maxLength: 64 }
           description: |
             Smart Resize: render each of these sizes (same values as
@@ -5842,14 +5859,14 @@ components:
             size (`SizedContent`). Not with `size`, a video, `async` or
             `base64`. Credits: 1 per page per size. Two values that name the
             same output (`story` and `1080x1920`) are a `400`, and so is a
-            call that would render more than 30 pages in all (pages ×
+            call that would render more than 50 pages in all (pages ×
             sizes): ask for fewer, or send one request per size.
           examples: [[original, story, square]]
         subtitles:
           type: string
           enum: [srt, vtt]
           description: |
-            `mp4` and `webm` only: also store the video's subtitles as an
+            Videos except `gif`: also store the video's subtitles as an
             `.srt` or `.vtt` file next to the video and return its URL as
             `data.subtitles`. Free. Its times are the video file's own (a
             part from `from` starts at 0). Without subtitles the file has no
@@ -6204,7 +6221,7 @@ components:
           enum: [url, base64]
         format:
           type: string
-          enum: [png, jpeg, webp, pdf, mp4, webm, gif]
+          enum: [png, jpeg, webp, avif, pdf, mp4, mov, mkv, webm, gif]
           description: The output format (`jpg` requests report `jpeg`).
         pages:
           type: array
@@ -6288,7 +6305,7 @@ components:
             render's files.
         format:
           type: string
-          enum: [png, jpeg, webp, pdf, mp4, webm, gif]
+          enum: [png, jpeg, webp, avif, pdf, mp4, mov, mkv, webm, gif]
         pages:
           type: integer
           minimum: 0
@@ -6356,7 +6373,7 @@ components:
           properties:
             format:
               type: string
-              enum: [png, jpeg, jpg, webp, pdf]
+              enum: [png, jpeg, jpg, webp, avif, pdf]
               default: png
             scale:
               type: integer
@@ -6368,7 +6385,7 @@ components:
               type: integer
               minimum: 1
               maximum: 100
-              description: JPEG and WebP quality.
+              description: JPEG, WebP and AVIF quality.
             includePages:
               type: array
               items: { type: integer, minimum: 1 }
@@ -6413,7 +6430,7 @@ components:
             templateId: { type: string }
             format:
               type: string
-              enum: [png, jpeg, webp, pdf]
+              enum: [png, jpeg, webp, avif, pdf]
             expiresAt: { type: string, format: date-time }
         warnings:
           type: array
@@ -6614,6 +6631,9 @@ components:
           type: [integer, 'null']
           minimum: 1
           description: The template page this file shows; for a PDF, its first page.
+        size:
+          type: string
+          description: Only for a render made with `response.sizes`; the size this file was made at, as the request named it.
         expiresAt:
           type: string
           format: date-time
@@ -6793,7 +6813,7 @@ components:
             once (from 0) and is charged only when it succeeds.
         format:
           type: string
-          enum: [png, jpeg, webp, pdf, mp4, webm, gif]
+          enum: [png, jpeg, webp, avif, pdf, mp4, mov, mkv, webm, gif]
         templateId:
           type: [string, 'null']
           description: The template rendered. `null` when it has since been deleted.
@@ -7543,6 +7563,8 @@ components:
         image/jpeg:
           schema: { type: string, format: binary }
         image/webp:
+          schema: { type: string, format: binary }
+        image/avif:
           schema: { type: string, format: binary }
         application/pdf:
           schema: { type: string, format: binary }
